@@ -73,6 +73,8 @@ describe("FirestoreRepository", () => {
     mockDeleteDoc = deleteDoc;
     mockWriteBatch = writeBatch;
     mockOnSnapshot = onSnapshot;
+    mockCollection.mockReturnValue({});
+    mockDoc.mockReturnValue({});
   });
 
   describe("getById", () => {

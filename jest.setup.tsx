@@ -101,15 +101,6 @@ jest.mock("fast-xml-parser", () => ({
   })),
 }));
 
-// Mock DOMParser for XML parsing
-global.DOMParser = class DOMParser {
-  parseFromString() {
-    return {
-      getElementsByTagName: () => [],
-    };
-  }
-};
-
 // Suppress console errors in tests
 const originalError = console.error;
 beforeAll(() => {

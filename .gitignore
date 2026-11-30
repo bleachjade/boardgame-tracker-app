@@ -13,7 +13,8 @@
 # testing
 /coverage
 
-CLAUDE.md
+claude.md
+opencode.json
 
 # next.js
 /.next/
@@ -41,3 +42,4 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+CLAUDE.md

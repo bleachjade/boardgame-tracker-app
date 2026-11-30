@@ -1,5 +1,5 @@
 export async function searchGamesBGG(query: string) {
-  if (!query) return [];
+  if (!query.trim()) return [];
 
   // 1. Hit our new search proxy to get matching game IDs
   const searchRes = await fetch(`/api/search?q=${encodeURIComponent(query)}`);

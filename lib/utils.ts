@@ -1,10 +1,12 @@
 export const calculateScoreString = (input: string): number => {
-    let sanitized = input.replace(/[^0-9+\-*/().]/g, "");
+    let sanitized = input.replace(/\s*[A-Za-z]+\s*/g, " ");
+    sanitized = sanitized.replace(/\+\s+\+/g, "+");
+    sanitized = sanitized.replace(/[^0-9+\-*/().]/g, "");
+    if (!sanitized || /\*\*|\+\+|--|\/\/|\/\*/.test(sanitized)) return 0;
     sanitized = sanitized.replace(/\b0+(?=\d)/g, "");
-    if (!sanitized) return 0;
     try {
         const total = new Function(`return ${sanitized}`)();
-        return typeof total === "number" && !isNaN(total) ? total : 0;
+        return typeof total === "number" && Number.isFinite(total) ? total : 0;
     } catch {
         return 0;
     }

@@ -17,7 +17,7 @@ export function parseProfileQr(raw: string): ProfileQrTarget | null {
 
   try {
     const data = JSON.parse(text);
-    if (data && typeof data === "object" && !Array.isArray(data)) {
+    if (data && typeof data === "object" && !Array.isArray(data) && data.t === PREFIX) {
       const uid = typeof data.uid === "string" ? data.uid.trim() : "";
       const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
       if (uid) return { uid, email: email || undefined };
@@ -29,6 +29,6 @@ export function parseProfileQr(raw: string): ProfileQrTarget | null {
   }
 
   if (text.includes("@")) return { email: text.toLowerCase() };
-  if (/^[A-Za-z0-9_-]{15,}$/.test(text)) return { uid: text };
+  if (/^[A-Za-z0-9_-]*[-_][A-Za-z0-9_-]*$/.test(text) || /^[A-Za-z0-9]{15,}$/.test(text)) return { uid: text };
   return null;
 }

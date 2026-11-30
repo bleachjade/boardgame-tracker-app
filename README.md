@@ -27,17 +27,16 @@ A personal board game shelf, score logger, and game-night planner built with Nex
 
 ## Getting Started
 
-Prerequisites: Node.js 20+ and npm.
+Prerequisites: Node.js 20+ and npm. Create `.env.local` using the variables below.
 
 ```bash
 git clone https://github.com/bleachjade/boardgame-tracker-app.git
 cd boardgame-tracker-app
 npm ci
-cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). There is no `.env.example` in this repository yet, so create `.env.local` with the variables below.
+Open [http://localhost:3000](http://localhost:3000).
 
 ## Environment Variables
 
