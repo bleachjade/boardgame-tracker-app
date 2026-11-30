@@ -16,7 +16,7 @@ import { GameCard } from "@/components/GameCard";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 
 // Heavy views/modals are split into separate chunks and loaded on demand.
-const RecommendationsTab = dynamic(() => import("@/components/views/RecommendationsTab").then((m) => m.RecommendationsTab), { ssr: false });
+const ExploreTab = dynamic(() => import("@/components/views/RecommendationsTab").then((m) => m.ExploreTab), { ssr: false });
 const AnalyticsTab = dynamic(() => import("@/components/views/AnalyticsTab").then((m) => m.AnalyticsTab), { ssr: false });
 const FriendsTab = dynamic(() => import("@/components/views/FriendsTab").then((m) => m.FriendsTab), { ssr: false });
 const GameNightsTab = dynamic(() => import("@/components/views/GameNightsTab").then((m) => m.GameNightsTab), { ssr: false });
@@ -669,7 +669,7 @@ export default function Home() {
           </div>
         </div>
 
-        {currentView === "recommendations" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><RecommendationsTab userGames={activeGroup === null ? games : EMPTY_GAMES} /></div>
+        {currentView === "recommendations" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><ExploreTab userGames={activeGroup === null ? games : EMPTY_GAMES} /></div>
           : currentView === "analytics" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><AnalyticsTab /></div>
           : currentView === "friends" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><FriendsTab /></div> : currentView === "events" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><GameNightsTab userGames={parentGamesToRender} /></div>
               : (

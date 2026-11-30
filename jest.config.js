@@ -1,7 +1,7 @@
 /** @type {import('jest').Config} */
 module.exports = {
   testEnvironment: "jsdom",
-  setupFilesAfterSetup: ["<rootDir>/jest.setup.js"],
+  setupFilesAfterEnv: ["<rootDir>/jest.setup.tsx"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/$1",
     "^@/lib/(.*)$": "<rootDir>/lib/$1",
