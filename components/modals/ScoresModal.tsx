@@ -5,7 +5,7 @@ import { collection, query, where, onSnapshot, getDocs, doc, getDoc, serverTimes
 import { db } from "@/lib/firebase";
 import { useAuthGroup } from "@/components/AuthGroupProvider";
 import { Trophy, X, Calculator, History, Calendar, Plus, Users, Image as ImageIcon, CheckCircle, XCircle, Trash2, Mic, MicOff, UserCheck, Circle, Delete } from "lucide-react";
-import { calculateScoreString } from "@/lib/utils";
+import { calculateScoreString, togglePlayerRow } from "@/lib/utils";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import confetti from "canvas-confetti"; // NEW: Confetti import
@@ -67,6 +67,12 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
   const [friendsList, setFriendsList] = useState<{uid: string, nickname: string}[]>([]);
   const [recentPlayerNames, setRecentPlayerNames] = useState<string[]>([]);
   const [focusedPlayerIdx, setFocusedPlayerIdx] = useState<number | null>(null);
+  const [pendingPlayers, setPendingPlayers] = useState<string[]>([]);
+  const playerToggleTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  useEffect(() => () => {
+    Object.values(playerToggleTimers.current).forEach(clearTimeout);
+  }, []);
 
   useEffect(() => {
     // No orderBy here: combining an equality filter with a server-side orderBy
@@ -161,6 +167,21 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
     const newPlayers = [...players];
     newPlayers[index][field] = value;
     setPlayers(newPlayers);
+  };
+
+  const toggleSavedPlayer = (name: string) => {
+    clearTimeout(playerToggleTimers.current[name]);
+    if (pendingPlayers.includes(name)) {
+      delete playerToggleTimers.current[name];
+      setPendingPlayers((prev) => prev.filter((n) => n !== name));
+      return;
+    }
+    setPendingPlayers((prev) => [...prev, name]);
+    playerToggleTimers.current[name] = setTimeout(() => {
+      delete playerToggleTimers.current[name];
+      setPendingPlayers((prev) => prev.filter((n) => n !== name));
+      setPlayers((prev) => togglePlayerRow(prev, name));
+    }, 2000);
   };
 
   const calcPlayer = calcIdx !== null ? players[calcIdx] : null;
@@ -361,6 +382,9 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
   const historyNames = history.flatMap(h => h.players?.map((p: PlayerScore) => p.name) || []);
   const allSuggestions = Array.from(new Set([...friendNames, ...recentPlayerNames, ...historyNames]))
     .filter(name => name && name.trim() !== "" && name !== userNickname && name !== "Anonymous");
+  const gamePlayerNames = Array.from(new Set(historyNames))
+    .filter(name => name && name.trim() !== "" && name !== userNickname && name !== "Anonymous")
+    .sort((a, b) => a.localeCompare(b));
 
   return (
     <div className="fixed inset-0 bg-slate-900/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm transition-opacity duration-300">
@@ -398,6 +422,26 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
 
               <div className="space-y-3">
                 <h3 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">{playMode !== "score" ? t('scores.playersInvolved') : t('scores.playerScores')}</h3>
+
+                {gamePlayerNames.length > 0 && (
+                  <div className="bg-white dark:bg-slate-800 p-3 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm space-y-2">
+                    <h4 className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">{t('scores.previousPlayers')}</h4>
+                    <div className="flex flex-wrap gap-2">
+                      {gamePlayerNames.map((name) => {
+                        const isInRows = players.some((p) => p.name.trim().toLowerCase() === name.toLowerCase());
+                        const isPending = pendingPlayers.includes(name);
+                        const checked = isPending ? !isInRows : isInRows;
+                        return (
+                          <label key={name} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${checked ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300" : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300"} ${isPending ? "opacity-60" : ""}`}>
+                            <input type="checkbox" checked={checked} onChange={() => toggleSavedPlayer(name)} className="w-3.5 h-3.5 accent-indigo-600" />
+                            {name}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500">{t('scores.previousPlayersHint')}</p>
+                  </div>
+                )}
                 
                 {players.map((player, idx) => {
                   const matches = allSuggestions.filter(name => 
@@ -615,7 +659,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
           {activeTab === "log" && (
             <button 
               onClick={handleSavePlay} 
-              disabled={saving}
+              disabled={saving || pendingPlayers.length > 0}
               className="px-5 py-2 bg-indigo-600 disabled:bg-indigo-400 text-white rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-sm active:scale-95"
             >
               {saving ? t('scores.syncing') : t('scores.saveMatch')}

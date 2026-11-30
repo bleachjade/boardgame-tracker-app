@@ -37,6 +37,15 @@ import { Game, Group } from "@/lib/types";
 const EMPTY_GAMES: Game[] = [];
 const GAMES_PER_BATCH = 24;
 
+const LOGIN_GAME_COVERS = [
+  "https://cf.geekdo-images.com/x3zxjr-Vw5iU4yDPg70Jgw__original/img/FpyxH41Y6_ROoePAilPNEhXnzO8=/0x0/filters:format(jpeg)/pic3490053.jpg",
+  "https://cf.geekdo-images.com/-Qer2BBPG7qGGDu6KcVDIw__original/img/PlzAH7swN1nsFxOXbfUvE3TkE5w=/0x0/filters:format(png)/pic2452831.png",
+  "https://cf.geekdo-images.com/sZYp_3BTDGjh2unaZfZmuA__original/img/7d-lj5Gd1e8PFnD97LYFah2c45M=/0x0/filters:format(jpeg)/pic2437871.jpg",
+  "https://cf.geekdo-images.com/SoU8p28Sk1s8MSvoM4N8pQ__original/img/g4S18szTdrXCdIwVKzMKrZrYAcM=/0x0/filters:format(jpeg)/pic6293412.jpg",
+  "https://cf.geekdo-images.com/wg9oOLcsKvDesSUdZQ4rxw__original/img/thIqWDnH9utKuoKVEUqveDixprI=/0x0/filters:format(jpeg)/pic3536616.jpg",
+  "https://cf.geekdo-images.com/PhjygpWSo-0labGrPBMyyg__original/img/mZzaBAEEJpMlHWWmC0R6Su0OibQ=/0x0/filters:format(jpeg)/pic5666597.jpg",
+];
+
 type BggRatingResult = { bggId?: string | number; rating?: string | number };
 
 // Image Shape View Component - Masonry layout based on box dimensions
@@ -595,9 +604,34 @@ export default function Home() {
     );
   }
 
-  if (!user) return <div className="min-h-screen flex items-center justify-center bg-slate-100 p-4"><div className="bg-white p-8 rounded-xl shadow-xl border border-slate-200 max-w-sm w-full text-center"><Library className="mx-auto text-indigo-600 mb-4" size={56} /><h1 className="text-3xl font-black text-slate-900 mb-2">BG Tracker</h1><button suppressHydrationWarning onClick={() => signInWithPopup(auth, googleProvider)} className="w-full bg-indigo-600 text-white font-bold py-3 rounded-lg mt-8 shadow-md">
-    {t('home.signIn')}
-  </button></div></div>;
+  if (!user) return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-900 p-4">
+      <div className="w-full max-w-4xl grid md:grid-cols-2 rounded-3xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+        <div className="relative min-h-64 md:min-h-[520px] overflow-hidden bg-slate-900">
+          <div className="absolute inset-0 grid grid-cols-3 gap-2 p-2 rotate-[-6deg] scale-110">
+            {LOGIN_GAME_COVERS.map((src, i) => (
+              <div key={src} className="relative rounded-xl overflow-hidden shadow-lg">
+                <NextImage src={src} alt="" fill sizes="(max-width: 768px) 33vw, 16vw" className="object-cover" priority={i < 3} />
+              </div>
+            ))}
+          </div>
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-slate-950/10" />
+          <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
+            <p className="text-[11px] font-black uppercase tracking-widest text-indigo-300 mb-1">{t('home.loginTagline')}</p>
+            <p className="text-2xl font-black drop-shadow-lg">{t('home.loginHero')}</p>
+          </div>
+        </div>
+        <div className="p-8 sm:p-10 flex flex-col justify-center text-center">
+          <Library className="mx-auto text-indigo-600 dark:text-indigo-400 mb-4" size={56} />
+          <h1 className="text-3xl font-black text-slate-900 dark:text-white mb-2">BG Tracker</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{t('home.loginDescription')}</p>
+          <button suppressHydrationWarning onClick={() => signInWithPopup(auth, googleProvider)} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl mt-8 shadow-md transition active:scale-[0.98]">
+            {t('home.signIn')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   
 

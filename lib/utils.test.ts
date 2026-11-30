@@ -1,4 +1,4 @@
-import { calculateScoreString, createMarkup } from "./utils";
+import { calculateScoreString, createMarkup, togglePlayerRow } from "./utils";
 
 describe("calculateScoreString", () => {
   describe("basic arithmetic", () => {
@@ -92,6 +92,21 @@ describe("calculateScoreString", () => {
     it("should handle complex scoring formulas", () => {
       expect(calculateScoreString("(5 * 2) + (3 * 4) + 10")).toBe(32);
     });
+  });
+});
+
+describe("togglePlayerRow", () => {
+  it("adds a new row with an empty score", () => {
+    expect(togglePlayerRow([{ name: "Ann", scoreInput: "10" }], "Ben")).toEqual([
+      { name: "Ann", scoreInput: "10" },
+      { name: "Ben", scoreInput: "" },
+    ]);
+  });
+
+  it("removes the matching row regardless of case", () => {
+    expect(togglePlayerRow([{ name: "Ann", scoreInput: "10" }, { name: " ben ", scoreInput: "" }], "Ben")).toEqual([
+      { name: "Ann", scoreInput: "10" },
+    ]);
   });
 });
 
