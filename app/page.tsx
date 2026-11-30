@@ -645,7 +645,7 @@ export default function Home() {
 
       <Sidebar currentView={currentView} isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} selectGroupMobile={selectGroupMobile} selectTab={selectTab} handleCreateGroup={handleCreateGroup} handleDeleteGroup={handleDeleteGroup} handleExport={handleExport} handleImport={handleImport} />
 
-      <main ref={mainRef} className="flex-1 overflow-y-auto flex flex-col relative isolate pb-0" onScroll={handleScroll}>
+      <main ref={mainRef} className="flex-1 overflow-y-auto flex flex-col relative isolate pb-[calc(env(safe-area-inset-bottom)+72px)] md:pb-0" onScroll={handleScroll}>
         {/* Mobile Top Navbar */}
         <div
           className="md:hidden relative z-30 shrink-0 bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 shadow-sm p-2"

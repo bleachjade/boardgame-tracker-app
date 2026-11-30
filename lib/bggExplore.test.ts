@@ -27,7 +27,15 @@ describe("normalizeHotness", () => {
       rank: 1,
       delta: -1,
       description: "A game about zoos.",
+      href: null,
+      label: null,
+      appearances: null,
     }]);
+  });
+
+  it("keeps every item so the API can paginate", () => {
+    const items = Array.from({ length: 20 }, (_, index) => ({ objectid: index + 1, name: `Game ${index + 1}` }));
+    expect(normalizeHotness({ items })).toHaveLength(20);
   });
 });
 
@@ -35,7 +43,7 @@ describe("normalizeTrend", () => {
   it("keeps only thing items and reads their year from descriptors", () => {
     expect(normalizeTrend({
       items: [
-        { id: 9, rank: 2, delta: 3, item: { type: "thing", id: 199792, name: "Azul", descriptors: ["Board Game", "2017"], imageSets: { square100: { src: "https://cf.geekdo-images.com/azul.jpg" } } } },
+        { id: 9, rank: 2, delta: 3, appearances: 12, item: { type: "thing", id: 199792, name: "Azul", href: "/boardgame/199792/azul", label: "Board Game", descriptors: [{ name: "yearpublished", displayValue: "2017" }], imageSets: { square100: { src: "https://cf.geekdo-images.com/azul.jpg" } } } },
         { id: 10, rank: 3, item: { type: "thingy", id: 123, name: "Skip me" } },
       ],
     })).toEqual([{
@@ -46,6 +54,9 @@ describe("normalizeTrend", () => {
       rank: 2,
       delta: 3,
       description: null,
+      href: "/boardgame/199792/azul",
+      label: "Board Game",
+      appearances: 12,
     }]);
   });
 });

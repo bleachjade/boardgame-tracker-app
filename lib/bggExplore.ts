@@ -6,9 +6,10 @@ export type ExploreGame = {
   rank: number;
   delta: number | null;
   description: string | null;
+  href: string | null;
+  label: string | null;
+  appearances: number | null;
 };
-
-const LIMIT = 12;
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
@@ -33,6 +34,15 @@ const pickImage = (images: unknown, fallback: unknown): string | null => {
   return toText(square?.["src@2x"]) ?? toText(square?.src) ?? toText(fallback);
 };
 
+const descriptorYear = (descriptors: unknown): string | null => {
+  if (!Array.isArray(descriptors)) return null;
+  for (const value of descriptors) {
+    const record = asRecord(value);
+    if (record?.name === "yearpublished") return toText(record.displayValue);
+  }
+  return descriptors.find((value): value is string => typeof value === "string" && /^\d{4}$/.test(value)) ?? null;
+};
+
 export const getWeekStart = (offsetDays: number, now: Date = new Date()): string => {
   const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7) - offsetDays));
   return date.toISOString().slice(0, 10);
@@ -42,7 +52,7 @@ export const normalizeHotness = (payload: unknown): ExploreGame[] => {
   const items = asRecord(payload)?.items;
   if (!Array.isArray(items)) return [];
 
-  return items.slice(0, LIMIT).flatMap((raw, index) => {
+  return items.flatMap((raw, index) => {
     const item = asRecord(raw);
     const id = String(item?.objectid ?? item?.id ?? "");
     const name = toText(item?.name);
@@ -56,6 +66,9 @@ export const normalizeHotness = (payload: unknown): ExploreGame[] => {
       rank: index + 1,
       delta: toNumber(item?.delta),
       description: cleanDescription(item?.description),
+      href: toText(item?.href),
+      label: toText(item?.objecttype),
+      appearances: null,
     }];
   });
 };
@@ -72,19 +85,18 @@ export const normalizeTrend = (payload: unknown): ExploreGame[] => {
     const name = toText(nested?.name);
     if (nested?.type !== "thing" || !id || !name) continue;
 
-    const descriptors = Array.isArray(nested.descriptors) ? nested.descriptors : [];
-    const year = descriptors.find((value): value is string => typeof value === "string" && /^\d{4}$/.test(value)) ?? null;
-
     games.push({
       id,
       name,
       image: pickImage(nested.imageSets, null),
-      year,
+      year: descriptorYear(nested.descriptors),
       rank: toNumber(item?.rank) ?? index + 1,
       delta: toNumber(item?.delta),
       description: cleanDescription(item?.description),
+      href: toText(nested.href),
+      label: toText(nested.label),
+      appearances: toNumber(item?.appearances),
     });
-    if (games.length === LIMIT) break;
   }
   return games;
 };
