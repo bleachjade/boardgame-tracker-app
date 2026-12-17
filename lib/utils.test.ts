@@ -1,4 +1,4 @@
-import { calculateScoreString, createMarkup, togglePlayerRow } from "./utils";
+import { calculateScoreString, createMarkup, getWeightLevel, togglePlayerRow } from "./utils";
 
 describe("calculateScoreString", () => {
   describe("basic arithmetic", () => {
@@ -107,6 +107,24 @@ describe("togglePlayerRow", () => {
     expect(togglePlayerRow([{ name: "Ann", scoreInput: "10" }, { name: " ben ", scoreInput: "" }], "Ben")).toEqual([
       { name: "Ann", scoreInput: "10" },
     ]);
+  });
+});
+
+describe("getWeightLevel", () => {
+  it("maps BGG weight bands to level names", () => {
+    expect(getWeightLevel(1)).toBe("Light");
+    expect(getWeightLevel(1.49)).toBe("Light");
+    expect(getWeightLevel(1.5)).toBe("Medium Light");
+    expect(getWeightLevel(2.49)).toBe("Medium Light");
+    expect(getWeightLevel(2.5)).toBe("Medium");
+    expect(getWeightLevel(3.5)).toBe("Medium Heavy");
+    expect(getWeightLevel(4.5)).toBe("Heavy");
+    expect(getWeightLevel(5)).toBe("Heavy");
+  });
+
+  it("clamps out-of-range values", () => {
+    expect(getWeightLevel(0)).toBe("Light");
+    expect(getWeightLevel(9)).toBe("Heavy");
   });
 });
 

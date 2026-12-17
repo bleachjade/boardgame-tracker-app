@@ -20,7 +20,38 @@ type AuthContextType = {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
+const IS_DEV = process.env.NODE_ENV === "development";
+const DEV_USER = { uid: "dev-user", email: "dev@local.test", displayName: "Dev User" } as unknown as User;
+const DEV_PROFILE: UserProfile = {
+  uid: "dev-user",
+  nickname: "Dev",
+  email: "dev@local.test",
+  isCouple: false,
+  partnerId: null,
+  friendsList: [],
+  createdAt: null,
+};
+
 export function AuthGroupProvider({ children }: { children: React.ReactNode }) {
+  if (IS_DEV) {
+    return (
+      <AuthContext.Provider value={{
+        user: DEV_USER,
+        userProfile: DEV_PROFILE,
+        userNickname: "Dev",
+        loading: false,
+        activeGroup: null,
+        setActiveGroup: () => {},
+        userGroups: [],
+      }}>
+        {children}
+      </AuthContext.Provider>
+    );
+  }
+  return <AuthGroupProviderInner>{children}</AuthGroupProviderInner>;
+}
+
+function AuthGroupProviderInner({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [userNickname, setUserNickname] = useState<string>("");
@@ -99,16 +130,20 @@ export function AuthGroupProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user) return;
     const checkDefaults = async () => {
+      if (hasInitialized.current) return;
       const q = query(collection(db, "groups"), where("ownerId", "==", user.uid), where("isSystem", "==", true));
       const snap = await getDocs(q);
-      
-      // NO. 3 ADDED HERE: We check the lock, and immediately lock it if it's open!
-      if (snap.empty && !hasInitialized.current) {
-        hasInitialized.current = true; // LOCK THE GATES
-        
-        for (const name of ['Owned', 'Want to buy', 'Pre-ordered']) {
-          await addDoc(collection(db, "groups"), { name, ownerId: user.uid, members: [user.email || user.uid], isSystem: true, createdAt: serverTimestamp() });
-        }
+
+      // Create only the system groups this account is missing, so existing
+      // users also get newly introduced defaults (e.g. "Pre-owned").
+      const existingNames = new Set(snap.docs.map((d) => String(d.data().name || "").toLowerCase()));
+      const missing = ['Owned', 'Want to buy', 'Pre-ordered', 'Pre-owned'].filter((name) => !existingNames.has(name.toLowerCase()));
+      if (missing.length === 0) return;
+
+      hasInitialized.current = true; // LOCK THE GATES
+
+      for (const name of missing) {
+        await addDoc(collection(db, "groups"), { name, ownerId: user.uid, members: [user.email || user.uid], isSystem: true, createdAt: serverTimestamp() });
       }
     };
     checkDefaults();

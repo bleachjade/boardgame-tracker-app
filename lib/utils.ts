@@ -25,3 +25,9 @@ export const createMarkup = (html: string) => {
     if (!html) return { __html: "No description provided." };
     return { __html: html.replace(/&#10;/g, '<br/>').replace(/&mdash;/g, '—').replace(/&quot;/g, '"') };
 };
+
+export const WEIGHT_LEVELS = ["Light", "Medium Light", "Medium", "Medium Heavy", "Heavy"] as const;
+
+// BGG weight runs 1–5; each level owns the half-point band around its number.
+export const getWeightLevel = (weight: number): string =>
+    WEIGHT_LEVELS[Math.min(WEIGHT_LEVELS.length, Math.max(1, Math.round(weight))) - 1];
