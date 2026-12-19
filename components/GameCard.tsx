@@ -4,6 +4,7 @@ import { Check, Trash2, Trophy, FolderPlus, Puzzle, Pin } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Game, Group } from "@/lib/types";
 import { BggRatingHex, BggRatingSkeleton } from "@/components/BggRatingHex";
+import { WeightGauge, weightMeta } from "@/components/WeightGauge";
 
 function ExpansionThumb({ image }: { image?: string }) {
   const [loaded, setLoaded] = useState(false);
@@ -57,11 +58,14 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
       computedStatus = 'preordered';
     } else if (listNames.some((n: string) => n.includes('wishlist') || n.includes('want') || n.includes('buy') || n.includes('อยากได้'))) {
       computedStatus = 'wishlist';
+    } else if (listNames.some((n: string) => n.includes('pre-owned') || n.includes('preowned') || n.includes('เคยมี') || n.includes('ขายแล้ว'))) {
+      computedStatus = 'preowned';
     }
   }
 
   const statusStyles: Record<string, string> = {
     owned: "bg-emerald-100/90 text-emerald-700 border-emerald-200 dark:bg-emerald-950/80 dark:text-emerald-400 dark:border-emerald-800",
+    preowned: "bg-slate-200/90 text-slate-600 border-slate-300 dark:bg-slate-900/80 dark:text-slate-400 dark:border-slate-700",
     preordered: "bg-amber-100/90 text-amber-700 border-amber-200 dark:bg-amber-950/80 dark:text-amber-400 dark:border-amber-800",
     wishlist: "bg-indigo-100/90 text-indigo-700 border-indigo-200 dark:bg-indigo-950/80 dark:text-indigo-400 dark:border-indigo-800"
   };
@@ -69,6 +73,7 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
   const isThai = i18n.language.startsWith('th');
   const statusLabels: Record<string, string> = {
     owned: isThai ? "มีแล้ว" : "Owned",
+    preowned: isThai ? "ขายแล้ว" : "Sold",
     preordered: isThai ? "พรีออเดอร์" : "Pre-ordered",
     wishlist: isThai ? "อยากได้" : "Want to buy"
   };
@@ -76,10 +81,19 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
   const ratingValue = Number.parseFloat(game.rating || "");
   const hasRating = Number.isFinite(ratingValue) && ratingValue > 0;
 
+  // BGG weight: 1 (light) – 5 (heavy). 0 means "not enough ratings yet".
+  const weight = weightMeta(game.weight);
+
+  const handleActivate = () => { if (isBulkMode && iOwnIt) onToggleBulk(game.id); else if (!isBulkMode) onOpenDetails(game); };
+  const interactive = (!isBulkMode) || (isBulkMode && iOwnIt);
+
   return (
-    <div 
-      onClick={() => { if (isBulkMode && iOwnIt) onToggleBulk(game.id); else if (!isBulkMode) onOpenDetails(game); }} 
-      className={`bg-white dark:bg-slate-800 rounded-2xl md:shadow-sm overflow-hidden border transition-all flex flex-col group relative ${!isBulkMode ? 'cursor-pointer hover:shadow-lg dark:hover:border-slate-500' : isBulkMode && iOwnIt ? 'cursor-pointer hover:shadow-md' : ''} ${isSelected ? 'border-indigo-500 ring-4 ring-indigo-500/20' : 'border-slate-200 dark:border-slate-700'}`}
+    <div
+      role={interactive ? "button" : undefined}
+      tabIndex={interactive ? 0 : -1}
+      onClick={handleActivate}
+      onKeyDown={(e) => { if (!interactive) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleActivate(); } }}
+      className={`bg-white dark:bg-slate-800 rounded-2xl md:shadow-sm overflow-hidden border transition-all flex flex-col group relative outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${!isBulkMode ? 'cursor-pointer hover:shadow-lg dark:hover:border-slate-500' : isBulkMode && iOwnIt ? 'cursor-pointer hover:shadow-md' : ''} ${isSelected ? 'border-indigo-500 ring-4 ring-indigo-500/20' : 'border-slate-200 dark:border-slate-700'}`}
     >
       {isBulkMode && iOwnIt && (
         <div className="absolute top-3 left-3 z-10 pointer-events-none">
@@ -135,12 +149,24 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
         <div>
           <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white leading-tight mb-1 line-clamp-2 min-h-[38px]">{game.name}</h3>
           <div className="flex items-center justify-between gap-2 mb-2">
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">{game.year || t('gameCard.unknownYear')}</p>
-            {hasRating ? (
-              <BggRatingHex rating={ratingValue} size="sm" />
-            ) : ratingLoading ? (
-              <BggRatingSkeleton size="sm" />
-            ) : null}
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">{game.year || t('gameCard.unknownYear')}</p>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {weight && (
+                <span
+                  role="img"
+                  aria-label={`${t('gameCard.weight')}: ${weight.value.toFixed(2)} (${weight.level})`}
+                  title={`${t('gameCard.weight')}: ${weight.value.toFixed(2)} (${weight.level})`}
+                  className={`flex items-center ${weight.color}`}
+                >
+                  <WeightGauge weight={weight.value} />
+                </span>
+              )}
+              {hasRating ? (
+                <BggRatingHex rating={ratingValue} size="sm" />
+              ) : ratingLoading ? (
+                <BggRatingSkeleton size="sm" />
+              ) : null}
+            </div>
           </div>
           <div className="flex justify-between text-[10px] sm:text-[11px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-900 p-2 rounded-lg md:mb-2">
             <span>{game.minPlayers || '?'}-{game.maxPlayers || '?'} {t('gameCard.players')}</span>

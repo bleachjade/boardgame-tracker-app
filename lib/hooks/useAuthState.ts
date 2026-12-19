@@ -106,7 +106,7 @@ export function useAuthState(): UseAuthStateReturn {
         if (snap.empty && !hasInitialized.current) {
           hasInitialized.current = true;
           
-          for (const name of ['Owned', 'Want to buy', 'Pre-ordered']) {
+          for (const name of ['Owned', 'Want to buy', 'Pre-ordered', 'Pre-owned']) {
             await addDoc(collection(db, "groups"), { 
               name, 
               ownerId: user.uid, 

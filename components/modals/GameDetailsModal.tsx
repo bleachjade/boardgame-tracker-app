@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 // Removed orderBy from imports as we won't need it
 import { collection, query, where, onSnapshot, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -9,6 +9,7 @@ import { useAuthGroup } from "@/components/AuthGroupProvider";
 import { useModalClose } from "@/lib/useModalClose";
 import { BoardGame3DModel } from "@/components/BoardGame3DModel";
 import { BggRatingHex } from "@/components/BggRatingHex";
+import { WeightGauge, weightMeta } from "@/components/WeightGauge";
 
 export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => void }) {
   const { t } = useTranslation();
@@ -17,8 +18,6 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
   const [liveData, setLiveData] = useState<any>(game);
   const [loading, setLoading] = useState(true);
   const [history, setHistory] = useState<any[]>([]);
-  const [galleryImages, setGalleryImages] = useState<string[]>([]);
-  const [galleryLoading, setGalleryLoading] = useState(true);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -51,26 +50,8 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
     fetchFullDetails();
   }, [game]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    fetch(`/api/bgg-images?id=${encodeURIComponent(game.bggId)}`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => {
-        if (!cancelled && Array.isArray(data)) setGalleryImages(data);
-      })
-      .catch(() => { /* gallery is optional */ })
-      .finally(() => { if (!cancelled) setGalleryLoading(false); });
-
-    return () => { cancelled = true; };
-  }, [game.bggId]);
-
-  const carouselImages = useMemo(() => {
-    const images = [liveData.image, ...galleryImages].filter(
-      (url): url is string => typeof url === 'string' && url.length > 0
-    );
-    return Array.from(new Set(images));
-  }, [liveData.image, galleryImages]);
+  // Gallery hidden for now: BGG's community image API is retired, so only the cover is shown.
+  const carouselImages = liveData.image ? [liveData.image] : [];
 
   const safeImageIndex = carouselImages.length > 0 ? activeImageIndex % carouselImages.length : 0;
 
@@ -190,6 +171,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
   const timeDisplay = liveData.minPlayTime !== liveData.maxPlayTime ? `${liveData.minPlayTime}–${liveData.maxPlayTime}` : liveData.playTime;
   const ratingValue = Number.parseFloat(liveData.rating || "");
   const hasRating = Number.isFinite(ratingValue) && ratingValue > 0;
+  const weight = weightMeta(liveData.weight);
   const slugifiedName = liveData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
 
   const playsCount = history.length;
@@ -276,26 +258,6 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                 )}
               </div>
 
-              {(galleryLoading || carouselImages.length > 1) && (
-                <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
-                  {galleryLoading ? (
-                    Array.from({ length: 5 }).map((_, i) => (
-                      <div key={i} className="w-12 h-12 rounded-lg shrink-0 bg-slate-200 dark:bg-slate-700 animate-pulse" aria-hidden="true" />
-                    ))
-                  ) : (
-                    carouselImages.map((img, idx) => (
-                      <button
-                        key={img}
-                        type="button"
-                        onClick={() => setActiveImageIndex(idx)}
-                        className={`relative w-12 h-12 rounded-lg overflow-hidden shrink-0 border-2 transition ${idx === safeImageIndex ? 'border-indigo-500' : 'border-transparent opacity-70 hover:opacity-100'}`}
-                      >
-                        <img src={`/api/media?url=${encodeURIComponent(img)}`} alt="" className="w-full h-full object-cover" />
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
             </div>
 
             <div className="flex-1 flex flex-col justify-center space-y-4">
@@ -323,6 +285,17 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                       #{liveData.rank} BGG Rank
                     </span>
                   ) : null}
+                  {weight && (
+                    <span
+                      role="img"
+                      aria-label={`${t('gameDetails.weight')}: ${weight.value.toFixed(2)} (${weight.level})`}
+                      title={`${t('gameDetails.weight')}: ${weight.value.toFixed(2)} (${weight.level})`}
+                      className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 ${weight.color}`}
+                    >
+                      <WeightGauge weight={weight.value} />
+                      {weight.value.toFixed(2)} <span className="opacity-60">·</span> {weight.level}
+                    </span>
+                  )}
                 </div>
 
                 <div className="mt-3 min-h-[28px] flex flex-wrap gap-1.5">

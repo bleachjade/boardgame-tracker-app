@@ -160,6 +160,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
         maxPlayers: game.maxPlayers,
         playTime: game.playTime,
         rating: game.rating || "N/A",
+        weight: game.weight || "",
         groupIds: [],
         isExpansion: game.isExpansion || false,
         baseGameId: game.baseGameId || null,
@@ -204,7 +205,8 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
                 type="number"
                 min="1"
                 max="99"
-                placeholder="Players?"
+                placeholder={t("search.playersPlaceholder")}
+                aria-label={t("search.playersPlaceholder")}
                 value={targetPlayers}
                 onChange={(e) => setTargetPlayers(e.target.value)}
                 className="w-full pl-10 pr-3 py-3 border border-slate-300 dark:border-slate-600 bg-transparent rounded-lg outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 font-medium"

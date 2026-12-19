@@ -46,7 +46,7 @@ const LOGIN_GAME_COVERS = [
   "https://cf.geekdo-images.com/PhjygpWSo-0labGrPBMyyg__original/img/mZzaBAEEJpMlHWWmC0R6Su0OibQ=/0x0/filters:format(jpeg)/pic5666597.jpg",
 ];
 
-type BggRatingResult = { bggId?: string | number; rating?: string | number };
+type BggRatingResult = { bggId?: string | number; rating?: string | number; weight?: string | number };
 
 // Image Shape View Component - Masonry layout based on box dimensions
 interface ImageShapeViewProps {
@@ -69,6 +69,7 @@ function getBoxMetrics(game: Game) {
 }
 
 const ImageShapeView = memo(function ImageShapeView({ games, onOpenDetails, onLogScore }: ImageShapeViewProps) {
+  const { t } = useTranslation();
   const gamesWithMetrics = useMemo(
     () => games.map(game => ({ ...game, ...getBoxMetrics(game) })).sort((a, b) => a.aspectRatio - b.aspectRatio),
     [games]
@@ -83,8 +84,11 @@ const ImageShapeView = memo(function ImageShapeView({ games, onOpenDetails, onLo
         className="break-inside-avoid w-full"
       >
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => onOpenDetails(game)}
-          className="group relative bg-slate-900 rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 cursor-pointer overflow-hidden w-full flex flex-col"
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenDetails(game); } }}
+          className="group relative bg-slate-900 rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 cursor-pointer overflow-hidden w-full flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           {game.image ? (
             <div className="relative w-full" style={{ aspectRatio: game.aspectRatio }}>
@@ -123,7 +127,8 @@ const ImageShapeView = memo(function ImageShapeView({ games, onOpenDetails, onLo
               onLogScore(game);
             }}
             className="absolute top-2 right-2 p-2 bg-indigo-600 text-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-indigo-500 z-10"
-            title="Log Score"
+            title={t('gameCard.logScore')}
+            aria-label={`${t('gameCard.logScore')} ${game.name}`}
           >
             <Trophy size={14} />
           </button>
@@ -134,6 +139,18 @@ const ImageShapeView = memo(function ImageShapeView({ games, onOpenDetails, onLo
 </div>
   );
 });
+
+const IS_DEV = process.env.NODE_ENV === "development";
+const DEV_MOCK_GAMES: Game[] = [
+  { id: "m1", bggId: "13", name: "Catan", image: "https://cf.geekdo-images.com/0XODRpReiZBFUffEcqT5-Q__original/img/oRc0AomWA9ZtFqQDZiZbIyKE1j0=/0x0/filters:format(png)/pic7361148.png", year: "1995", minPlayers: "3", maxPlayers: "4", playTime: "120", minAge: "10", weight: "2.3", categories: ["Negotiation"], mechanics: ["Dice Rolling"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "7.1", rank: 580, isPinned: true },
+  { id: "m2", bggId: "822", name: "Carcassonne", image: "https://cf.geekdo-images.com/okM0dq_bEXnbyQTOvHfwRA__original/img/aVZEXAI-cUjMto3lJLcX-5jvCj0=/0x0/filters:format(png)/pic6544250.png", year: "2000", minPlayers: "2", maxPlayers: "5", playTime: "45", minAge: "7", weight: "1.9", categories: ["City Building"], mechanics: ["Tile Placement"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "7.4", rank: 230 },
+  { id: "m3", bggId: "30549", name: "Pandemic", image: "https://cf.geekdo-images.com/S3ybV1LAp-8SnHIXLLjVqA__original/img/IsrvRLpUV1TEyZsO5rC-btXaPz0=/0x0/filters:format(jpeg)/pic1534148.jpg", year: "2008", minPlayers: "2", maxPlayers: "4", playTime: "45", minAge: "8", weight: "2.4", categories: ["Medical"], mechanics: ["Cooperative Game"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "7.5", rank: 140 },
+  { id: "m4", bggId: "266192", name: "Wingspan", image: "https://cf.geekdo-images.com/yLZJCVLlIx4c7eJEWUNJ7w__original/img/cI782Zis9cT66j2MjSHKJGnFPNw=/0x0/filters:format(jpeg)/pic4458123.jpg", year: "2019", minPlayers: "1", maxPlayers: "5", playTime: "70", minAge: "10", weight: "2.5", categories: ["Animals"], mechanics: ["Hand Management"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "8.0", rank: 35 },
+  { id: "m5", bggId: "174430", name: "Gloomhaven", image: "https://cf.geekdo-images.com/sZYp_3BTDGjh2unaZfZmuA__original/img/7d-lj5Gd1e8PFnD97LYFah2c45M=/0x0/filters:format(jpeg)/pic2437871.jpg", year: "2017", minPlayers: "1", maxPlayers: "4", playTime: "120", minAge: "14", weight: "3.9", categories: ["Adventure"], mechanics: ["Campaign"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "8.6", rank: 4 },
+  { id: "m6", bggId: "224517", name: "Brass: Birmingham", image: "https://cf.geekdo-images.com/x3zxjr-Vw5iU4yDPg70Jgw__original/img/FpyxH41Y6_ROoePAilPNEhXnzO8=/0x0/filters:format(jpeg)/pic3490053.jpg", year: "2018", minPlayers: "2", maxPlayers: "4", playTime: "120", minAge: "14", weight: "3.9", categories: ["Economic"], mechanics: ["Network Building"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "8.6", rank: 1 },
+  { id: "m7", bggId: "167791", name: "Terraforming Mars", image: "https://cf.geekdo-images.com/wg9oOLcsKvDesSUdZQ4rxw__original/img/thIqWDnH9utKuoKVEUqveDixprI=/0x0/filters:format(jpeg)/pic3536616.jpg", year: "2016", minPlayers: "1", maxPlayers: "5", playTime: "120", minAge: "12", weight: "3.3", categories: ["Sci-Fi"], mechanics: ["Engine Building"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "8.4", rank: 7 },
+  { id: "m8", bggId: "342942", name: "Ark Nova", image: "https://cf.geekdo-images.com/SoU8p28Sk1s8MSvoM4N8pQ__original/img/g4S18szTdrXCdIwVKzMKrZrYAcM=/0x0/filters:format(jpeg)/pic6293412.jpg", year: "2021", minPlayers: "1", maxPlayers: "4", playTime: "150", minAge: "14", weight: "3.8", categories: ["Animals"], mechanics: ["Action Points"], isExpansion: false, groupIds: [], userId: "dev-user", ownerNickname: "Dev", addedAt: null, rating: "8.5", rank: 5 },
+];
 
 export default function Home() {
   const { user, userNickname, userProfile, loading: authLoading, activeGroup, setActiveGroup, userGroups } = useAuthGroup();
@@ -195,8 +212,8 @@ export default function Home() {
 
 
   // Games data from hook (will be implemented via useAuthGroup enhancement)
-  const [games, setGames] = useState<Game[]>([]);
-  const [gamesLoading, setGamesLoading] = useState(true);
+  const [games, setGames] = useState<Game[]>(IS_DEV ? DEV_MOCK_GAMES : []);
+  const [gamesLoading, setGamesLoading] = useState(!IS_DEV);
   const [playCounts, setPlayCounts] = useState<Record<string, number>>({});
   const ratingBackfillIds = useRef<Set<string>>(new Set());
   const [ratingsPending, setRatingsPending] = useState<Set<string>>(new Set());
@@ -222,7 +239,7 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || IS_DEV) { setSettingsLoaded(true); return; }
     const fetchPref = async () => {
       try {
         const snap = await getDoc(doc(db, "userPreferences", user.uid));
@@ -240,6 +257,7 @@ export default function Home() {
   }, [user]);
 
   useEffect(() => {
+    if (IS_DEV) return;
     if (!user || !settingsLoaded || !userProfile) return;
     const targetUids = [user.uid];
     if (userProfile.isCouple && userProfile.partnerId) {
@@ -256,13 +274,16 @@ export default function Home() {
     return () => unsub();
   }, [activeGroup, user, settingsLoaded, userProfile]);
 
-  // Backfill BoardGameGeek scores for games saved before ratings were stored.
+  // Backfill BoardGameGeek scores/weight for games saved before they were stored.
   useEffect(() => {
-    if (!user) return;
+    if (IS_DEV || !user) return;
 
     const missingIds = Array.from(new Set(
       games
-        .filter((game) => game.bggId && !(Number.parseFloat(game.rating || "") > 0))
+        .filter((game) => game.bggId && (
+          !(Number.parseFloat(game.rating || "") > 0) ||
+          !(Number.parseFloat(game.weight || "") > 0)
+        ))
         .map((game) => String(game.bggId))
         .filter((id) => !ratingBackfillIds.current.has(id))
     ));
@@ -276,7 +297,7 @@ export default function Home() {
     });
 
     (async () => {
-      const ratings: Record<string, string> = {};
+      const details: Record<string, { rating?: string; weight?: string }> = {};
 
       for (let i = 0; i < missingIds.length; i += 20) {
         const chunk = missingIds.slice(i, i + 20);
@@ -288,8 +309,10 @@ export default function Home() {
 
           data.forEach((raw) => {
             const item = raw as BggRatingResult;
-            const value = typeof item?.rating === 'string' ? item.rating : '';
-            if (Number.parseFloat(value) > 0) ratings[String(item.bggId)] = value;
+            if (!item?.bggId) return;
+            const rating = Number.parseFloat(String(item.rating ?? "")) > 0 ? String(item.rating) : undefined;
+            const weight = Number.parseFloat(String(item.weight ?? "")) > 0 ? String(item.weight) : undefined;
+            if (rating || weight) details[String(item.bggId)] = { rating, weight };
           });
         } catch { /* ignore chunk failures and keep existing card data */ }
       }
@@ -301,15 +324,20 @@ export default function Home() {
         return next;
       });
 
-      if (Object.keys(ratings).length === 0) return;
-      setGames((prev) => prev.map((game) => (
-        ratings[String(game.bggId)] ? { ...game, rating: ratings[String(game.bggId)] } : game
-      )));
+      if (Object.keys(details).length === 0) return;
+      setGames((prev) => prev.map((game) => {
+        const detail = details[String(game.bggId)];
+        if (!detail) return game;
+        const next = { ...game };
+        if (detail.rating && !(Number.parseFloat(game.rating || "") > 0)) next.rating = detail.rating;
+        if (detail.weight && !(Number.parseFloat(game.weight || "") > 0)) next.weight = detail.weight;
+        return next;
+      }));
     })();
   }, [games, user]);
 
   useEffect(() => {
-    if (!user) return;
+    if (IS_DEV || !user) return;
 
     const targetUids = [user.uid];
     if (userProfile?.isCouple && userProfile.partnerId) targetUids.push(userProfile.partnerId);
@@ -718,6 +746,7 @@ export default function Home() {
                             <button
                               onClick={() => setViewMode(prev => prev === "grid" ? "compact" : prev === "compact" ? "imageShape" : "grid")}
                               className="p-2 bg-slate-100 dark:bg-slate-700/60 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-700 dark:text-slate-300 transition flex items-center justify-center border border-slate-200 dark:border-slate-600 shrink-0"
+                              aria-label={viewMode === "grid" ? "Switch to compact view" : viewMode === "compact" ? "Switch to image view" : "Switch to grid view"}
                               title={viewMode === "grid" ? "Switch to Compact View" : viewMode === "compact" ? "Switch to Image Shape View" : "Switch to Grid View"}
                             >
                               {viewMode === "grid" ? <LayoutList size={18} /> : viewMode === "compact" ? <LayoutGrid size={18} /> : <ImageIcon size={18} />}
@@ -729,7 +758,16 @@ export default function Home() {
                   </div>
 
                   <div className="flex-1 p-4 md:p-8 max-w-7xl mx-auto w-full">
-                    {parentGamesToRender.length === 0 ? <div className="flex items-center justify-center h-64 text-slate-500 dark:text-slate-400 font-medium">{t('home.noMatchesFilter')}</div>
+                    {parentGamesToRender.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center h-64 text-center gap-3">
+                        <p className="text-slate-500 dark:text-slate-400 font-medium">{games.length === 0 ? t('search.emptyState') : t('home.noMatchesFilter')}</p>
+                        {games.length === 0 && (
+                          <button onClick={() => setIsSearchOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-sm transition">
+                            <Plus size={18} /> {t('home.searchNewGame')}
+                          </button>
+                        )}
+                      </div>
+                    )
                       : viewMode === "grid" ? (
                         /* Default Card Grid View */
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 md:gap-4 items-start">
@@ -766,8 +804,11 @@ export default function Home() {
                           {visibleGames.map((game) => (
                             <div
                               key={game.id}
+                              role="button"
+                              tabIndex={0}
                               onClick={() => setDetailsGame(game)}
-                              className="flex items-center justify-between p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs hover:shadow-md transition cursor-pointer group"
+                              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailsGame(game); } }}
+                              className="flex items-center justify-between p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs hover:shadow-md transition cursor-pointer group outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
                               <div className="flex items-center gap-3 min-w-0 pr-2">
                                 {game.image ? (

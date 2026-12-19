@@ -32,7 +32,7 @@ export class GroupsRepository extends FirestoreRepository<Group> {
   }
 
   async createSystemGroups(ownerId: string, email: string): Promise<void> {
-    const operations = ['Owned', 'Want to buy', 'Pre-ordered'].map(name => ({
+    const operations = ['Owned', 'Want to buy', 'Pre-ordered', 'Pre-owned'].map(name => ({
       type: "create" as const,
       data: {
         name,
