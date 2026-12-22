@@ -158,16 +158,19 @@ export const GameCard = memo(function GameCard({ game, isBulkMode, isSelected, i
           <div className="flex items-center justify-between gap-2 mb-2">
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">{game.year || t('gameCard.unknownYear')}</p>
             <div className="flex items-center gap-1.5 shrink-0">
-              {weight && (
+              {weight ? (
                 <span
                   role="img"
                   aria-label={`${t('gameCard.weight')}: ${weight.value.toFixed(2)} (${weight.level})`}
                   title={`${t('gameCard.weight')}: ${weight.value.toFixed(2)} (${weight.level})`}
-                  className={`flex items-center ${weight.color}`}
+                  className={`flex items-center gap-0.5 ${weight.color}`}
                 >
                   <WeightGauge weight={weight.value} />
+                  <span aria-hidden="true" className="text-[10px] font-black leading-none">{weight.value.toFixed(1)}</span>
                 </span>
-              )}
+              ) : ratingLoading ? (
+                <span aria-hidden="true" className="h-3 w-8 rounded bg-slate-200 dark:bg-slate-700 animate-pulse" />
+              ) : null}
               {hasRating ? (
                 <BggRatingHex rating={ratingValue} size="sm" />
               ) : ratingLoading ? (

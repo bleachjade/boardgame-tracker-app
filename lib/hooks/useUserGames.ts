@@ -40,7 +40,20 @@ export function useUserGames({ user, userProfile, activeGroup, enabled = true, i
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setGames(snap.docs.map((entry) => ({ id: entry.id, ...entry.data() } as Game)));
+        // Keep locally fetched rating/weight when the server copy doesn't have it
+        // yet (the cache-first snapshot can otherwise wipe the backfill).
+        setGames((prev) => {
+          const localById = new Map(prev.map((game) => [game.id, game]));
+          return snap.docs.map((entry) => {
+            const incoming = { id: entry.id, ...entry.data() } as Game;
+            const local = localById.get(entry.id);
+            if (local) {
+              if (!(Number.parseFloat(incoming.rating || "") > 0) && Number.parseFloat(local.rating || "") > 0) incoming.rating = local.rating;
+              if (!(Number.parseFloat(incoming.weight || "") > 0) && Number.parseFloat(local.weight || "") > 0) incoming.weight = local.weight;
+            }
+            return incoming;
+          });
+        });
         setLoading(false);
       },
       (error) => {
@@ -75,19 +88,28 @@ export function useUserGames({ user, userProfile, activeGroup, enabled = true, i
 
       for (let i = 0; i < missingIds.length; i += GAMES_PER_BATCH) {
         const chunk = missingIds.slice(i, i + GAMES_PER_BATCH);
-        try {
-          const res = await fetch(`/api/bgg?ids=${chunk.join(',')}`);
-          if (!res.ok) continue;
-          const data: unknown = await res.json();
-          if (!Array.isArray(data)) continue;
-          data.forEach((raw) => {
-            const item = raw as BggDetail;
-            if (!item?.bggId) return;
-            const rating = Number.parseFloat(String(item.rating ?? "")) > 0 ? String(item.rating) : undefined;
-            const weight = Number.parseFloat(String(item.weight ?? "")) > 0 ? String(item.weight) : undefined;
-            if (rating || weight) details[String(item.bggId)] = { rating, weight };
-          });
-        } catch { /* ignore chunk failures and keep existing card data */ }
+        let loaded = false;
+        // BGG rate-limits bursts; retry a failed chunk once before giving up.
+        for (let attempt = 0; attempt < 2 && !loaded; attempt++) {
+          try {
+            const res = await fetch(`/api/bgg?ids=${chunk.join(',')}`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data: unknown = await res.json();
+            if (!Array.isArray(data)) throw new Error("Unexpected payload");
+            data.forEach((raw) => {
+              const item = raw as BggDetail;
+              if (!item?.bggId) return;
+              const rating = Number.parseFloat(String(item.rating ?? "")) > 0 ? String(item.rating) : undefined;
+              const weight = Number.parseFloat(String(item.weight ?? "")) > 0 ? String(item.weight) : undefined;
+              if (rating || weight) details[String(item.bggId)] = { rating, weight };
+            });
+            loaded = true;
+          } catch {
+            if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+        }
+        // Allow a later run to retry ids that never loaded.
+        if (!loaded) chunk.forEach((id) => backfilledIds.current.delete(id));
       }
 
       setRatingsPending((prev) => {

@@ -118,7 +118,8 @@ async function buildDatabase() {
               minPlayers: game.minplayers?.['@_value'] || '0',
               maxPlayers: game.maxplayers?.['@_value'] || '99',
               playTime: game.playingtime?.['@_value'] || '0',
-              rating: game.statistics?.ratings?.average?.['@_value'] || '0'
+              rating: game.statistics?.ratings?.average?.['@_value'] || '0',
+              weight: game.statistics?.ratings?.averageweight?.['@_value'] || '0'
             });
           } catch (parseErr) {
             console.error(`⚠️ Failed to parse a specific game in chunk ${i + 1}:`, parseErr.message);

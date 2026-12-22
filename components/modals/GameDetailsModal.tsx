@@ -42,11 +42,21 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
         const data = await res.json();
         if (data && data.length > 0) {
           setLiveData({ ...game, ...data[0] });
+
+          // Persist stats the card grid can't fetch on its own.
+          if (canEdit) {
+            const patch: Record<string, string> = {};
+            if (data[0].rating && !(Number.parseFloat(game.rating || "") > 0)) patch.rating = String(data[0].rating);
+            if (data[0].weight && !(Number.parseFloat(game.weight || "") > 0)) patch.weight = String(data[0].weight);
+            if (Object.keys(patch).length > 0) {
+              await updateDoc(doc(db, "userGames", game.id), patch).catch(() => {});
+            }
+          }
         }
       } catch { /* fallback keeps whatever detail we already have */ } finally { setLoading(false); }
     }
     fetchFullDetails();
-  }, [game]);
+  }, [game, canEdit]);
 
   // Gallery hidden for now: BGG's community image API is retired, so only the cover is shown.
   const carouselImages = liveData.image ? [liveData.image] : [];
