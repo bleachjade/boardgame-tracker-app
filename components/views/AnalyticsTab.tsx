@@ -6,12 +6,19 @@ import { db } from "@/lib/firebase";
 import { useAuthGroup } from "@/components/AuthGroupProvider";
 import { Trophy, BarChart3, PiggyBank, ArrowUpRight, ArrowDownRight, TrendingUp, Wallet } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { dedupePlays, getWinningPlayers } from "@/lib/plays";
 
 type AnalyticsPlay = {
   id: string;
   bggId?: string;
-  players?: { name?: string; score?: number | string }[];
+  players?: { name?: string; score?: number | string; rawExpression?: string }[];
   playedAt?: { toMillis?: () => number; seconds?: number };
+  playMode?: "score" | "winner" | "coop";
+  isCoop?: boolean;
+  lowestWins?: boolean;
+  isSharedCopy?: boolean;
+  matchId?: string;
+  loggedBy?: string;
 };
 
 type AnalyticsGame = {
@@ -41,7 +48,7 @@ export function AnalyticsTab() {
 
     const q = query(collection(db, "gamePlays"), where("userId", "in", targetUids));
     const unsub = onSnapshot(q, (snap) => {
-      setPlays(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as AnalyticsPlay)));
+      setPlays(dedupePlays(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() } as AnalyticsPlay))));
       setLoadingPlays(false);
     }, () => setLoadingPlays(false));
     return () => unsub();
@@ -105,9 +112,9 @@ export function AnalyticsTab() {
       gamePlayCounts[play.bggId] = (gamePlayCounts[play.bggId] || 0) + 1;
       playedGameIds.add(String(play.bggId));
     }
-    const maxScore = Math.max(...play.players.map((p) => Number(p.score || 0)));
-    const winners = play.players.filter((p) => Number(p.score || 0) === maxScore);
-    winners.forEach((w) => {
+    // Co-op sessions are excluded, low-score games respect their rule, and
+    // ties give every tied player the win.
+    getWinningPlayers(play).forEach((w) => {
       if (w.name) playerWins[w.name] = (playerWins[w.name] || 0) + 1;
     });
   });
@@ -241,7 +248,7 @@ export function AnalyticsTab() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
         <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6">
-          <h3 className="text-xs sm:text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+          <h3 className="text-xs sm:text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
             <TrendingUp className="text-indigo-500" size={16} /> {t('analytics.playsOverTime')}
           </h3>
           <div className="mt-4 h-44 flex items-end gap-2 sm:gap-3">
@@ -264,7 +271,7 @@ export function AnalyticsTab() {
         </div>
 
         <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6">
-          <h3 className="text-xs sm:text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+          <h3 className="text-xs sm:text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
             <Trophy className="text-amber-500" size={16} /> {t('analytics.topPlayed')}
           </h3>
           {topPlayedGames.length === 0 ? (
@@ -303,7 +310,7 @@ export function AnalyticsTab() {
 
         <div className="lg:col-span-2 bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-            <h3 className="text-xs sm:text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5 leading-tight min-w-0">
+            <h3 className="text-xs sm:text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest flex items-center gap-1.5 leading-tight min-w-0">
               <Wallet className="text-amber-500 shrink-0" size={16} /> {t('analytics.spendingPerMonth')}
             </h3>
             <span className="text-xs sm:text-base font-black text-slate-900 dark:text-white text-right leading-tight">฿{Math.round(totalSpending).toLocaleString()}</span>
@@ -331,7 +338,7 @@ export function AnalyticsTab() {
       {itemsWithCost.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6">
-            <h3 className="text-xs sm:text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+            <h3 className="text-xs sm:text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-1.5">
               <ArrowDownRight className="text-emerald-500" size={16} /> {t('analytics.roiChamp')}
             </h3>
             <div className="space-y-2.5">
@@ -351,7 +358,7 @@ export function AnalyticsTab() {
           </div>
 
           <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6">
-            <h3 className="text-xs sm:text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3 flex items-center gap-1.5">
+            <h3 className="text-xs sm:text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-1.5">
               <ArrowUpRight className="text-rose-500" size={16} /> {t('analytics.shelfSitters')}
             </h3>
             <div className="space-y-2.5">
@@ -374,7 +381,7 @@ export function AnalyticsTab() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
         <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-4 sm:p-6">
-          <h2 className="text-xs sm:text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-2 mb-3">
+          <h2 className="text-xs sm:text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest flex items-center gap-2 mb-3">
             <Trophy className="text-amber-500" size={16} /> {t('analytics.hallOfFame')}
           </h2>
           <div className="space-y-2.5">

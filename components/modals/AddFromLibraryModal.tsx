@@ -37,7 +37,7 @@ export function AddFromLibraryModal({ group, onClose }: { group: Group, onClose:
   return (
     <div {...overlayProps} className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
       <div {...panelProps} className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-md flex flex-col border border-slate-200 dark:border-slate-700 max-h-[85vh] animate-in fade-in zoom-in-95">
-        <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 rounded-t-xl"><h2 className="font-bold text-slate-900 dark:text-white flex items-center gap-2"><BookOpen size={18} className="text-indigo-600 dark:text-indigo-400" /> {t('addFromLibrary.title')}</h2><button onClick={onClose}><X size={20} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" /></button></div>
+        <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 rounded-t-xl"><h2 className="font-bold text-slate-900 dark:text-white flex items-center gap-2"><BookOpen size={18} className="text-indigo-600 dark:text-indigo-400" /> {t('addFromLibrary.title')}</h2><button onClick={onClose} aria-label={t('common.close')}><X size={20} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" /></button></div>
         <div className="p-2 overflow-y-auto flex-1">
           {myGames.length === 0 ? <div className="text-center p-8 text-slate-500 dark:text-slate-400">{t('addFromLibrary.empty')}</div> : myGames.map(game => {
             const inGroup = game.groupIds?.includes(group.id);

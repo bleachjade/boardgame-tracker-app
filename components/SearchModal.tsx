@@ -5,7 +5,7 @@ import { db } from "@/lib/firebase";
 import { collection, query, where, getDocs, addDoc, serverTimestamp } from "firebase/firestore";
 import { useAuthGroup } from "./AuthGroupProvider";
 import { useModalClose } from "@/lib/useModalClose";
-import { Search, Loader2, Plus, X, Users, Database, Globe } from "lucide-react";
+import { Search, Loader2, Plus, Check, X, Users, Database, Globe } from "lucide-react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import { Game, SearchResult } from "@/lib/types";
@@ -35,6 +35,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
   }, []);
 
   const [addingBggId, setAddingBggId] = useState<string | null>(null);
+  const [ownedBggIds, setOwnedBggIds] = useState<Set<string>>(new Set());
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,14 +112,14 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
         });
       }
 
-      // Filter out games already owned by the user
+      // Mark games already owned instead of hiding them from the results.
+      const owned = new Set<string>();
       if (user && finalResults.length > 0) {
         const ownedQuery = query(collection(db, "userGames"), where("userId", "==", user.uid));
         const ownedSnap = await getDocs(ownedQuery);
-        const ownedBggIds = new Set(ownedSnap.docs.map((doc) => String(doc.data().bggId)));
-
-        finalResults = finalResults.filter((game) => !ownedBggIds.has(String(game.bggId)));
+        ownedSnap.docs.forEach((doc) => owned.add(String(doc.data().bggId)));
       }
+      setOwnedBggIds(owned);
 
       setResults(finalResults);
     } catch (err) {
@@ -145,6 +146,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
       const existing = await getDocs(q);
 
       if (!existing.empty) {
+        setOwnedBggIds((prev) => new Set(prev).add(bggId));
         toast.error(t("search.alreadyInLibrary", { name: game.name }));
         return;
       }
@@ -168,7 +170,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
       });
 
       toast.success(t("search.addSuccess", { name: game.name }));
-      onClose();
+      setOwnedBggIds((prev) => new Set(prev).add(bggId));
     } catch {
       toast.error(t("search.addFailed"));
     } finally {
@@ -181,7 +183,7 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
       <div {...panelProps} className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col border border-slate-200 dark:border-slate-700">
         <div className="p-5 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 rounded-t-xl shrink-0">
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">{t("search.title")}</h2>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors">
+          <button onClick={onClose} aria-label={t("common.close")} className="text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors">
             <X size={24} />
           </button>
         </div>
@@ -227,11 +229,11 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
           <div className="mt-2 text-[11px] font-bold flex items-center gap-1.5">
             {queryText.trim() ? (
               <span className="text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
-                <Globe size={13} /> Live BGG Search
+                <Globe size={13} /> {t("search.liveBgg")}
               </span>
             ) : targetPlayers.trim() ? (
               <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                <Database size={13} /> Showing top rated games for {targetPlayers} players
+                <Database size={13} /> {t("search.showingTopRated", { count: targetPlayers })}
               </span>
             ) : null}
           </div>
@@ -281,12 +283,15 @@ export function SearchModal({ onClose }: { onClose: () => void }) {
                 </div>
                 <button
                   onClick={() => handleAddGame(game)}
-                  disabled={addingBggId === String(game.bggId)}
-                  className="bg-slate-100 dark:bg-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 border border-slate-200 dark:border-slate-600 hover:border-indigo-200 dark:hover:border-indigo-800 p-3 rounded-full transition-colors group shrink-0 disabled:opacity-60"
-                  title={t("search.addTooltip")}
+                  disabled={addingBggId === String(game.bggId) || ownedBggIds.has(String(game.bggId))}
+                  aria-label={ownedBggIds.has(String(game.bggId)) ? t("search.inLibrary") : `${t("search.addTooltip")} ${game.name}`}
+                  className="bg-slate-100 dark:bg-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 border border-slate-200 dark:border-slate-600 hover:border-indigo-200 dark:hover:border-indigo-800 p-3 rounded-full transition-colors group shrink-0 disabled:opacity-60 disabled:cursor-default"
+                  title={ownedBggIds.has(String(game.bggId)) ? t("search.inLibrary") : t("search.addTooltip")}
                 >
                   {addingBggId === String(game.bggId) ? (
                     <Loader2 className="animate-spin text-indigo-600 dark:text-indigo-400" size={20} />
+                  ) : ownedBggIds.has(String(game.bggId)) ? (
+                    <Check className="text-emerald-600 dark:text-emerald-400" size={20} />
                   ) : (
                     <Plus className="text-slate-600 dark:text-slate-300 group-hover:text-indigo-600 dark:group-hover:text-indigo-400" />
                   )}

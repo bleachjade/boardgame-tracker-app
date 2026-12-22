@@ -71,6 +71,10 @@ export interface GamePlay {
   loggedBy: string;
   userId: string;
   isSharedCopy?: boolean;
+  /** Groups the original play with the copies written to matched player accounts. */
+  matchId?: string;
+  /** True for games where the lowest score wins (e.g. golf-style scoring). */
+  lowestWins?: boolean;
 }
 
 export interface PlayerScore {

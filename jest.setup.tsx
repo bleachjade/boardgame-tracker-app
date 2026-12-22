@@ -70,15 +70,6 @@ jest.mock("@lottiefiles/dotlottie-react", () => ({
   ),
 }));
 
-// Mock Google GenAI
-jest.mock("@google/genai", () => ({
-  GoogleGenAI: jest.fn().mockImplementation(() => ({
-    models: {
-      generateContent: jest.fn().mockResolvedValue({ text: "Mock AI response" }),
-    },
-  })),
-}));
-
 // Mock react-i18next
 jest.mock("react-i18next", () => ({
   useTranslation: () => ({

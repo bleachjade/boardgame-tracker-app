@@ -15,7 +15,7 @@ A personal board game shelf, score logger, and game-night planner built with Nex
 - **Score logging** — competitive, single-winner, and co-op matches with expression-based score math, saved player rows, and memory photos.
 - **Analytics** — play sessions, winners, spending, ROI, shelf-capacity estimation, and charts for recent activity.
 - **Social** — friend profiles, QR codes, shared/coupled libraries, friend groups, and game-night events with RSVPs and voting.
-- **Game details** — BGG metadata, Thai translations, rules/video links, and Gemini-powered rule questions.
+- **Game details** — BGG metadata, Thai translations, and rules/video links.
 
 ## Stack
 
@@ -49,7 +49,6 @@ Open [http://localhost:3000](http://localhost:3000).
 | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Firebase messaging |
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | Firebase app ID |
 | `BGG_API_TOKEN` | Optional BoardGameGeek API token for higher search limits |
-| `GEMINI_API_KEY` | Gemini rule bot |
 
 Keep `.env.local` out of version control.
 
@@ -73,7 +72,7 @@ The Codecov and Tests badges above read from that workflow. The Jest badge shows
 
 ## Deployment
 
-Deploy to Vercel with the same environment variables set in the project settings. The app uses Firebase for persistence and Next.js Route Handlers for BGG, media, and AI proxies, so no separate backend is required.
+Deploy to Vercel with the same environment variables set in the project settings. The app uses Firebase for persistence and Next.js Route Handlers for BGG and media proxies, so no separate backend is required.
 
 ## Learn More
 

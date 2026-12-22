@@ -42,7 +42,7 @@ export function Sidebar({ currentView, isSidebarOpen, setIsSidebarOpen, selectGr
                     >
                         <Library size={28} className="text-indigo-600 dark:text-indigo-400 shrink-0" /> BG Tracker
                     </button>
-                    <button className="md:hidden p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg" onClick={() => setIsSidebarOpen(false)}>
+                    <button className="md:hidden p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg" aria-label={t('common.close')} onClick={() => setIsSidebarOpen(false)}>
                         <X size={24} />
                     </button>
                 </div>
@@ -57,19 +57,19 @@ export function Sidebar({ currentView, isSidebarOpen, setIsSidebarOpen, selectGr
                     </div>
 
                     <div>
-                        <h2 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3 px-1">{t('sidebar.personalLists')}</h2>
+                        <h2 className="text-xs font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 px-1">{t('sidebar.personalLists')}</h2>
                         <div className="space-y-1">
                             {systemGroups.map(group => <button key={group.id} onClick={() => selectGroupMobile(group)} className={`w-full text-left p-2.5 rounded-xl flex items-center gap-3 transition-colors ${activeGroup?.id === group.id && currentView === "library" ? 'bg-slate-800 text-white font-bold shadow-md' : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-100 dark:hover:bg-slate-700'}`}><FolderOpen size={18} className={activeGroup?.id === group.id && currentView === "library" ? "text-slate-300" : "text-slate-400"} /> {group.name}</button>)}
                         </div>
                     </div>
 
                     <div>
-                        <h2 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3 px-1">{t('sidebar.friendGroups')}</h2>
+                        <h2 className="text-xs font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 px-1">{t('sidebar.friendGroups')}</h2>
                         <div className="space-y-1">
                             {customGroups.map(group => (
                                 <div key={group.id} className="relative group/btn">
                                     <button onClick={() => selectGroupMobile(group)} className={`w-full text-left p-2.5 pr-10 rounded-xl flex items-center gap-3 transition-colors ${activeGroup?.id === group.id && currentView === "library" ? 'bg-indigo-600 text-white font-bold shadow-md' : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-indigo-50 dark:hover:bg-indigo-900/30'}`}><Users size={18} className={activeGroup?.id === group.id && currentView === "library" ? "text-indigo-200" : "text-indigo-400"} /> <span className="truncate">{group.name}</span></button>
-                                    <button onClick={(e) => handleDeleteGroup(e, group.id, group.name)} className={`absolute right-2 top-1/2 -translate-y-1/2 p-1.5 transition-all rounded ${activeGroup?.id === group.id && currentView === "library" ? 'text-indigo-300 hover:text-white' : 'md:opacity-0 md:group-hover/btn:opacity-100 text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700'}`} title="Delete Group"><Trash2 size={16} /></button>
+                                    <button onClick={(e) => handleDeleteGroup(e, group.id, group.name)} className={`absolute right-2 top-1/2 -translate-y-1/2 p-1.5 transition-all rounded ${activeGroup?.id === group.id && currentView === "library" ? 'text-indigo-300 hover:text-white' : 'md:opacity-0 md:group-hover/btn:opacity-100 text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-700'}`} title={t('sidebar.deleteGroup')} aria-label={t('sidebar.deleteGroup')}><Trash2 size={16} /></button>
                                 </div>
                             ))}
                             <button onClick={handleCreateGroup} className="w-full text-left p-3 mt-2 text-sm text-indigo-600 dark:text-indigo-400 font-bold flex items-center gap-2 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 border border-indigo-100 dark:border-indigo-800 rounded-xl transition"><Plus size={18} /> {t('sidebar.createNewGroup')}</button>
@@ -77,7 +77,7 @@ export function Sidebar({ currentView, isSidebarOpen, setIsSidebarOpen, selectGr
                     </div>
 
                     <div className="pt-4 border-t border-slate-200 dark:border-slate-700">
-                        <h2 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3 px-1">{t('sidebar.appTools')}</h2>
+                        <h2 className="text-xs font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 px-1">{t('sidebar.appTools')}</h2>
                         <button onClick={handleExport} className="w-full text-left p-2.5 rounded-xl flex items-center gap-3 transition-colors text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-100 dark:hover:bg-slate-700"><Copy size={18} className="text-slate-400 dark:text-slate-500" /> {t('sidebar.copyExport')}</button>
                         <button onClick={handleImport} className="w-full text-left p-2.5 rounded-xl flex items-center gap-3 transition-colors text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-100 dark:hover:bg-slate-700"><ClipboardPaste size={18} className="text-slate-400 dark:text-slate-500" /> {t('sidebar.importClipboard')}</button>
                     </div>
@@ -97,7 +97,7 @@ export function Sidebar({ currentView, isSidebarOpen, setIsSidebarOpen, selectGr
                 <button
                     onClick={toggleLanguage}
                     className="p-2 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors rounded-lg flex items-center gap-1 text-xs font-bold uppercase shrink-0"
-                    title="Switch Language"
+                    title={t('sidebar.switchLanguage')} aria-label={t('sidebar.switchLanguage')}
                 >
                     <Globe size={18} /> <span>{i18n.language.substring(0, 2)}</span>
                 </button>

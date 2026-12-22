@@ -1,7 +1,8 @@
 import './globals.css'
 import type { Metadata, Viewport } from 'next'
+import Script from 'next/script'
 import { AuthGroupProvider } from '@/components/AuthGroupProvider'
-import { Toaster } from 'react-hot-toast'
+import { AppToaster } from '@/components/AppToaster'
 import { Analytics } from "@vercel/analytics/next"
 import { SpeedInsights } from "@vercel/speed-insights/next"
 
@@ -33,13 +34,19 @@ export const viewport: Viewport = {
   userScalable: false,
 }
 
+// Runs before paint so a saved dark theme never flashes light first.
+const themeScript = `(function(){try{var t=localStorage.getItem('boardgame-tracker-theme');if(t==='dark'){document.documentElement.classList.add('dark');document.documentElement.style.colorScheme='dark';}}catch(e){}})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      <head>
+        <Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="bg-gray-50 text-gray-900 font-sans">
         <AuthGroupProvider>
           {children}
-          <Toaster position="bottom-right" />
+          <AppToaster />
         </AuthGroupProvider>
       </body>
       <Analytics />

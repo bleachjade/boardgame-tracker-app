@@ -32,7 +32,7 @@ function ExpansionThumb({ image }: { image?: string }) {
 }
 
 interface GameCardProps {
-  game: Game; userUid: string; isBulkMode: boolean; isSelected: boolean; iOwnIt: boolean;
+  game: Game; isBulkMode: boolean; isSelected: boolean; iOwnIt: boolean;
   activeGroup: Group | null; index: number;
   expansions?: Game[];
   userLists?: Group[]; // Added prop
@@ -42,15 +42,16 @@ interface GameCardProps {
   onTogglePin: (e: React.MouseEvent, game: Game) => void;
 }
 
-export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSelected, iOwnIt, activeGroup, index, expansions = [], userLists = [], ratingLoading = false, onToggleBulk, onOpenDetails, onDelete, onLogScore, onAssign, onTogglePin }: GameCardProps) {
+export const GameCard = memo(function GameCard({ game, isBulkMode, isSelected, iOwnIt, activeGroup, index, expansions = [], userLists = [], ratingLoading = false, onToggleBulk, onOpenDetails, onDelete, onLogScore, onAssign, onTogglePin }: GameCardProps) {
   const { t, i18n } = useTranslation();
   const [imageLoaded, setImageLoaded] = useState(false);
 
-  // DYNAMIC STATUS BADGE LOGIC
+  // DYNAMIC STATUS BADGE LOGIC — only system lists decide ownership status,
+  // so a custom list named "Want to play" can't mark a game as "Want to buy".
   let computedStatus = 'owned';
   if (userLists && game.groupIds && game.groupIds.length > 0) {
     const listNames = game.groupIds.map((id: string) => {
-      const found = userLists.find(l => l.id === id);
+      const found = userLists.find(l => l.id === id && l.isSystem);
       return found ? (found.name || "").toLowerCase() : '';
     });
     
@@ -58,7 +59,7 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
       computedStatus = 'preordered';
     } else if (listNames.some((n: string) => n.includes('wishlist') || n.includes('want') || n.includes('buy') || n.includes('อยากได้'))) {
       computedStatus = 'wishlist';
-    } else if (listNames.some((n: string) => n.includes('pre-owned') || n.includes('preowned') || n.includes('เคยมี') || n.includes('ขายแล้ว'))) {
+    } else if (listNames.some((n: string) => n.includes('pre-owned') || n.includes('preowned') || n.includes('sold') || n.includes('เคยมี') || n.includes('ขายแล้ว'))) {
       computedStatus = 'preowned';
     }
   }
@@ -85,15 +86,10 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
   const weight = weightMeta(game.weight);
 
   const handleActivate = () => { if (isBulkMode && iOwnIt) onToggleBulk(game.id); else if (!isBulkMode) onOpenDetails(game); };
-  const interactive = (!isBulkMode) || (isBulkMode && iOwnIt);
 
   return (
     <div
-      role={interactive ? "button" : undefined}
-      tabIndex={interactive ? 0 : -1}
-      onClick={handleActivate}
-      onKeyDown={(e) => { if (!interactive) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleActivate(); } }}
-      className={`bg-white dark:bg-slate-800 rounded-2xl md:shadow-sm overflow-hidden border transition-all flex flex-col group relative outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${!isBulkMode ? 'cursor-pointer hover:shadow-lg dark:hover:border-slate-500' : isBulkMode && iOwnIt ? 'cursor-pointer hover:shadow-md' : ''} ${isSelected ? 'border-indigo-500 ring-4 ring-indigo-500/20' : 'border-slate-200 dark:border-slate-700'}`}
+      className={`bg-white dark:bg-slate-800 rounded-2xl md:shadow-sm overflow-hidden border transition-all flex flex-col group relative ${!isBulkMode ? 'hover:shadow-lg dark:hover:border-slate-500' : isBulkMode && iOwnIt ? 'hover:shadow-md' : ''} ${isSelected ? 'border-indigo-500 ring-4 ring-indigo-500/20' : 'border-slate-200 dark:border-slate-700'}`}
     >
       {isBulkMode && iOwnIt && (
         <div className="absolute top-3 left-3 z-10 pointer-events-none">
@@ -101,23 +97,30 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
         </div>
       )}
       {isBulkMode && !iOwnIt && (
-        <div className="absolute inset-0 bg-slate-100/60 dark:bg-slate-900/60 z-10 flex items-center justify-center backdrop-blur-[1px]">
+        <div className="absolute inset-0 bg-slate-100/60 dark:bg-slate-900/60 z-20 flex items-center justify-center backdrop-blur-[1px]">
           <span className="bg-slate-800 dark:bg-slate-700 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-lg">{t('gameCard.notOwner')}</span>
         </div>
       )}
 
       <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 shrink-0 relative">
+        <button
+          type="button"
+          onClick={handleActivate}
+          aria-label={isBulkMode ? `${isSelected ? t('gameCard.deselect') : t('gameCard.select')} ${game.name}` : game.name}
+          className="absolute inset-0 z-[1] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500"
+        />
         {!isBulkMode && iOwnIt && (
           <button
             onClick={(e) => onTogglePin(e, game)}
-            className={`absolute top-2 ${game.userId === userUid ? 'right-12' : 'right-2'} p-2 rounded-full shadow-sm transition-all z-10 ${game.isPinned ? 'bg-amber-100/90 dark:bg-amber-900/60 text-amber-600 dark:text-amber-400' : 'bg-white/90 dark:bg-slate-800/90 text-slate-400 hover:text-amber-500 dark:hover:text-amber-400 md:opacity-0 group-hover:opacity-100'}`}
+            aria-label={game.isPinned ? t('gameCard.unpin') : t('gameCard.pin')}
+            className={`absolute top-2 right-12 p-2 rounded-full shadow-sm transition-all z-10 ${game.isPinned ? 'bg-amber-100/90 dark:bg-amber-900/60 text-amber-600 dark:text-amber-400' : 'bg-white/90 dark:bg-slate-800/90 text-slate-400 hover:text-amber-500 dark:hover:text-amber-400 md:opacity-0 group-hover:opacity-100'}`}
             title={game.isPinned ? t('gameCard.unpin') : t('gameCard.pin')}
           >
             <Pin size={16} className={game.isPinned ? 'fill-current' : ''} />
           </button>
         )}
-        {!isBulkMode && game.userId === userUid && (
-          <button onClick={(e) => onDelete(e, game)} className="absolute top-2 right-2 p-2 bg-white/90 dark:bg-slate-800/90 hover:bg-red-50 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 dark:hover:text-red-400 rounded-full shadow-sm md:opacity-0 group-hover:opacity-100 transition-all z-10" title={activeGroup === null ? t('gameCard.deleteLibrary') : t('gameCard.removeGroup')}><Trash2 size={16} /></button>
+        {!isBulkMode && iOwnIt && (
+          <button onClick={(e) => onDelete(e, game)} aria-label={activeGroup === null ? t('gameCard.deleteLibrary') : t('gameCard.removeGroup')} className="absolute top-2 right-2 p-2 bg-white/90 dark:bg-slate-800/90 hover:bg-red-50 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 dark:hover:text-red-400 rounded-full shadow-sm md:opacity-0 group-hover:opacity-100 transition-all z-10" title={activeGroup === null ? t('gameCard.deleteLibrary') : t('gameCard.removeGroup')}><Trash2 size={16} /></button>
         )}
         
         {/* Status Badge */}
@@ -132,7 +135,7 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
             {!imageLoaded && <div className="absolute inset-0 bg-slate-200 dark:bg-slate-700 animate-pulse" />}
             <Image
               src={game.image}
-              alt={game.name}
+              alt=""
               fill
               sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 16vw"
               className={`object-cover group-hover:scale-105 transition-all duration-300 ${imageLoaded ? 'opacity-100' : 'opacity-0'}`}
@@ -147,7 +150,11 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
       
       <div className="p-2 sm:p-3 flex-1 flex flex-col justify-start md:justify-between">
         <div>
-          <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white leading-tight mb-1 line-clamp-2 min-h-[38px]">{game.name}</h3>
+          <h3 className="font-bold text-sm sm:text-base leading-tight mb-1 line-clamp-2 min-h-[38px]">
+            <button type="button" onClick={handleActivate} className="text-left text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors outline-none focus-visible:underline">
+              {game.name}
+            </button>
+          </h3>
           <div className="flex items-center justify-between gap-2 mb-2">
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">{game.year || t('gameCard.unknownYear')}</p>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -177,7 +184,7 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
         {!isBulkMode && (
           <div className="space-y-1.5">
             <button onClick={(e) => onLogScore(e, game)} className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 font-bold rounded-lg text-xs border border-indigo-100 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition shadow-sm mt-[6px] md:mt-0"><Trophy size={14} /> {t('gameCard.logScore')}</button>
-            {game.userId === userUid ? (
+            {iOwnIt ? (
               <button onClick={(e) => onAssign(e, game)} className="w-full flex items-center justify-center gap-1.5 py-1.5 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 font-bold rounded-lg text-xs hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition"><FolderPlus size={14} /> {t('gameCard.assignLists')}</button>
             ) : (
               <div className="w-full flex items-center justify-center gap-1.5 py-1.5 border border-transparent text-slate-500 dark:text-slate-400 font-medium rounded-lg text-[11px] bg-slate-50 dark:bg-slate-900/50">{t('gameCard.sharedByFriend')}</div>
@@ -188,12 +195,12 @@ export const GameCard = memo(function GameCard({ game, userUid, isBulkMode, isSe
 
       {!isBulkMode && expansions && expansions.length > 0 && (
         <div className="bg-slate-50 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-700 p-2 mt-auto">
-          <h4 className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1 mb-1.5"><Puzzle size={11}/> {t('gameCard.expansions')} ({expansions.length})</h4>
+          <h4 className="text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest flex items-center gap-1 mb-1.5"><Puzzle size={11}/> {t('gameCard.expansions')} ({expansions.length})</h4>
           <div className="space-y-1.5">
             {expansions.map(exp => (
-              <div key={exp.id} onClick={(e) => { e.stopPropagation(); onOpenDetails(exp); }} className="flex items-center gap-2 hover:bg-slate-200 dark:hover:bg-slate-700/50 p-1 -mx-1 rounded-lg cursor-pointer transition">
+              <button key={exp.id} type="button" onClick={() => onOpenDetails(exp)} className="w-full flex items-center gap-2 hover:bg-slate-200 dark:hover:bg-slate-700/50 p-1 -mx-1 rounded-lg cursor-pointer transition text-left">
                 <ExpansionThumb image={exp.image} />                <span className="font-semibold text-xs text-slate-700 dark:text-slate-300 truncate">{exp.name}</span>
-              </div>
+              </button>
             ))}
           </div>
         </div>

@@ -9,6 +9,8 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import { ProfileQrModal } from "@/components/modals/ProfileQrModal";
 import { ScanQrModal } from "@/components/modals/ScanQrModal";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { getWinningPlayers } from "@/lib/plays";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
 
 type FriendProfile = {
@@ -40,11 +42,15 @@ type PlayRecord = {
   memoryPhoto?: string;
   playedAt?: { toDate?: () => Date; seconds?: number };
   players?: { name?: string; score?: number | string; rawExpression?: string }[];
+  playMode?: "score" | "winner" | "coop";
+  isCoop?: boolean;
+  lowestWins?: boolean;
 };
 
 export function FriendsTab() {
   const { user } = useAuthGroup();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
 
   const [friendEmail, setFriendEmail] = useState("");
   const [partnerEmail, setPartnerEmail] = useState("");
@@ -258,7 +264,8 @@ useEffect(() => {
   };
 
   const handleUnlinkPartner = async () => {
-    if (!confirm(t('friends.unlinkConfirm'))) return;
+    const confirmed = await confirm({ message: t('friends.unlinkConfirm'), danger: true, confirmLabel: t('friends.unlink') });
+    if (!confirmed) return;
     try {
       const pId = currentUserProfile?.partnerId;
       await updateDoc(doc(db, "users", user!.uid), { isCouple: false, partnerId: null });
@@ -294,7 +301,9 @@ useEffect(() => {
   };
 
   const handleRemoveFriend = async (friendUid: string, friendName: string) => {
-    if (!user || !confirm(t('friends.removeConfirm', { name: friendName }))) return;
+    if (!user) return;
+    const confirmed = await confirm({ message: t('friends.removeConfirm', { name: friendName }), danger: true, confirmLabel: t('friends.removeFriend') });
+    if (!confirmed) return;
     try {
       await Promise.all([
         updateDoc(doc(db, "users", user.uid), { friendsList: arrayRemove(friendUid) }),
@@ -560,29 +569,34 @@ useEffect(() => {
               ))}
             </div>
           ) : gameHistory.length === 0 ? (
-            <div className="text-center py-12 bg-white dark:bg-slate-800 border rounded-2xl text-slate-400 text-sm font-medium">No logged plays found for this game.</div>
+            <div className="text-center py-12 bg-white dark:bg-slate-800 border rounded-2xl text-slate-400 text-sm font-medium">{t('friends.noLoggedPlays')}</div>
           ) : (
             <div className="space-y-4">
               {gameHistory.map((record) => {
                 const players = Array.isArray(record.players) ? record.players : [];
-                const maxScore = players.length ? Math.max(...players.map((p) => Number(p.score || 0))) : 0;
-                const sortedPlayers = [...players].sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+                const winners = getWinningPlayers(record);
+                const sortedPlayers = [...players].sort((a, b) => {
+                  const aWin = winners.includes(a) ? 0 : 1;
+                  const bWin = winners.includes(b) ? 0 : 1;
+                  if (aWin !== bWin) return aWin - bWin;
+                  return record.lowestWins ? Number(a.score || 0) - Number(b.score || 0) : Number(b.score || 0) - Number(a.score || 0);
+                });
                 const canViewPhoto = record.userId === user?.uid || selectedFriend.uid === user?.uid;
 
                 return (
                   <div key={record.id} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-xs space-y-3">
                     <div className="flex justify-between items-center text-xs text-slate-500 dark:text-slate-400 font-bold border-b dark:border-slate-700 pb-2 border-slate-100">
-                      <span className="flex items-center gap-1"><span>📅</span> {record.playedAt?.toDate ? new Date(record.playedAt.toDate()).toLocaleDateString() : "Just now"}</span>
+                      <span className="flex items-center gap-1"><span>📅</span> {record.playedAt?.toDate ? new Date(record.playedAt.toDate()).toLocaleDateString(i18n.language) : t('gameDetails.justNow')}</span>
                       <span>{record.loggedBy || selectedFriend.nickname}</span>
                     </div>
 
                     <div className="space-y-1.5">
                       {sortedPlayers.map((p, index: number) => (
                         <div key={`${record.id}-${index}`} className="flex justify-between items-center text-sm font-semibold">
-                          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">{Number(p.score) === maxScore && maxScore > 0 && <span>🏆</span>} {p.name}</span>
+                          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">{winners.includes(p) && <span>🏆</span>} {p.name}</span>
                           <div className="text-right">
-                            <span className="font-black text-slate-900 dark:text-white">{p.score} pts</span>
-                            {p.rawExpression && p.rawExpression !== String(p.score) && <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-normal">({p.rawExpression})</span>}
+                            <span className="font-black text-slate-900 dark:text-white">{p.score} {t('scores.pts')}</span>
+                            {p.rawExpression && p.rawExpression !== String(p.score) && <span className="block text-[10px] text-slate-500 dark:text-slate-400 font-normal">({p.rawExpression})</span>}
                           </div>
                         </div>
                       ))}
@@ -590,11 +604,11 @@ useEffect(() => {
 
                     {record.memoryPhoto && canViewPhoto ? (
                       <div className="mt-3 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/50">
-                        <img src={record.memoryPhoto} alt="Session memory" className="w-full max-h-64 object-contain" />
+                        <img src={record.memoryPhoto} alt={t('scores.memoryPhoto')} className="w-full max-h-64 object-contain" />
                       </div>
                     ) : record.memoryPhoto ? (
                       <div className="mt-3 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-3 text-xs font-medium text-slate-500 dark:text-slate-400">
-                        Photo hidden — only the uploader can view this session image.
+                        {t('scores.photoHidden')}
                       </div>
                     ) : null}
                   </div>
@@ -612,6 +626,7 @@ useEffect(() => {
         />
       )}
       {showScanModal && <ScanQrModal onClose={() => setShowScanModal(false)} />}
+      {confirmDialog}
     </div>
   );
 }

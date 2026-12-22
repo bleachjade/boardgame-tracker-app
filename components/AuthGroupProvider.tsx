@@ -2,10 +2,11 @@
 
 import "@/lib/i18n"; // Initializes multi-language support
 import i18n from "@/lib/i18n";
-import { createContext, useContext, useEffect, useState, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useRef } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 import { collection, query, where, onSnapshot, getDocs, addDoc, serverTimestamp, doc, setDoc } from "firebase/firestore";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { Group, UserProfile } from "@/lib/types";
 
 type AuthContextType = {
@@ -59,6 +60,16 @@ function AuthGroupProviderInner({ children }: { children: React.ReactNode }) {
   const [userGroups, setUserGroups] = useState<Group[]>([]);
   const [activeGroup, setActiveGroup] = useState<Group | null>(null);
   const hasInitialized = useRef(false);
+  const { confirm, confirmDialog } = useConfirm();
+
+  const askNickname = useCallback(async (message: string): Promise<string> => {
+    const result = await confirm({
+      message,
+      input: { placeholder: i18n.t("profile.nicknamePlaceholder"), required: true },
+      confirmLabel: i18n.t("common.save"),
+    });
+    return typeof result === "string" ? result.trim() : "";
+  }, [confirm]);
 
   // When the signed-in account changes (login, logout, account switch), drop all
   // per-account state during render — effects must not reset state synchronously.
@@ -97,10 +108,10 @@ function AuthGroupProviderInner({ children }: { children: React.ReactNode }) {
       if (!docSnap.exists()) {
         // Initialization for brand new accounts.
         // Cancel must never loop forever (it froze the whole app before).
-        let nick = prompt(i18n.t("profile.enterNickname"));
-        if (!nick || !nick.trim()) nick = prompt(i18n.t("profile.nicknameRequired"));
+        let nick = await askNickname(i18n.t("profile.enterNickname"));
+        if (!nick) nick = await askNickname(i18n.t("profile.nicknameRequired"));
         const fallback = user.displayName?.trim() || user.email?.split("@")[0] || "Player";
-        const nickname = nick && nick.trim() ? nick.trim() : fallback;
+        const nickname = nick || fallback;
 
         await setDoc(userDocRef, {
           uid: user.uid,
@@ -124,7 +135,7 @@ function AuthGroupProviderInner({ children }: { children: React.ReactNode }) {
     });
 
     return () => unsubProfile();
-  }, [user]);
+  }, [user, askNickname]);
 
   // 2. Default System Groups
   useEffect(() => {
@@ -165,6 +176,7 @@ function AuthGroupProviderInner({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider value={{ user, userProfile, userNickname, loading, activeGroup, setActiveGroup, userGroups }}>
       {children}
+      {confirmDialog}
     </AuthContext.Provider>
   );
 }

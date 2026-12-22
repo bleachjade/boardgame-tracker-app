@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
-// Removed orderBy from imports as we won't need it
 import { collection, query, where, onSnapshot, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { Info, X, Loader2, Bot, Send, Layers, History, Calendar, Trophy, PiggyBank, Edit3, Check, Languages, BookOpen, ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
+import { Info, X, Layers, History, Calendar, Trophy, PiggyBank, Edit3, Check, Languages, BookOpen, ChevronLeft, ChevronRight, Maximize2, CheckCircle, XCircle, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import { useAuthGroup } from "@/components/AuthGroupProvider";
@@ -10,10 +9,13 @@ import { useModalClose } from "@/lib/useModalClose";
 import { BoardGame3DModel } from "@/components/BoardGame3DModel";
 import { BggRatingHex } from "@/components/BggRatingHex";
 import { WeightGauge, weightMeta } from "@/components/WeightGauge";
+import { htmlToPlainText } from "@/lib/html";
+import { dedupePlays, getWinningPlayers, isCoopPlay } from "@/lib/plays";
 
 export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user, userProfile } = useAuthGroup();
+  const canEdit = game.userId === user?.uid || Boolean(userProfile?.isCouple && game.userId === userProfile.partnerId);
 
   const [liveData, setLiveData] = useState<any>(game);
   const [loading, setLoading] = useState(true);
@@ -30,12 +32,8 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
   const [thaiDescInput, setThaiDescInput] = useState(game.description_th || "");
   const [useThai, setUseThai] = useState(!!game.description_th);
 
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState("");
-  const [chatHistory, setChatHistory] = useState<{ role: "user" | "ai", text: string }[]>([]);
-  const [isChatLoading, setIsChatLoading] = useState(false);
   // Escape closes the fullscreen viewer first, then the details modal
-  const { overlayProps, panelProps } = useModalClose(isFullscreen ? () => undefined : onClose);
+  const { overlayProps, panelProps } = useModalClose(isFullscreen ? () => undefined : onClose, { enabled: !isFullscreen });
 
   useEffect(() => {
     async function fetchFullDetails() {
@@ -83,9 +81,11 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
     if (userProfile?.isCouple && userProfile?.partnerId) visibleUids.add(userProfile.partnerId);
 
     const unsub = onSnapshot(q, (snap) => {
-      const fetchedHistory = snap.docs
-        .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter((record: any) => visibleUids.has(record.userId));
+      const fetchedHistory = dedupePlays(
+        snap.docs
+          .map(doc => ({ id: doc.id, ...doc.data() }))
+          .filter((record: any) => visibleUids.has(record.userId))
+      );
 
       // Sort client-side instead of relying on the Firestore server
       fetchedHistory.sort((a: any, b: any) => (b.playedAt?.seconds || 0) - (a.playedAt?.seconds || 0));
@@ -106,8 +106,8 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
       await updateDoc(doc(db, "userGames", game.id), { pricePaid: numPrice });
       setLiveData((prev: any) => ({ ...prev, pricePaid: numPrice }));
       setIsEditingPrice(false);
-      toast.success("Cost updated!");
-    } catch { toast.error("Failed to update price."); }
+      toast.success(t('gameDetails.costUpdated'));
+    } catch { toast.error(t('gameDetails.costFailed')); }
   };
 
   const handleSaveThaiDesc = async () => {
@@ -116,56 +116,8 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
       setLiveData((prev: any) => ({ ...prev, description_th: thaiDescInput.trim() }));
       setIsEditingThaiDesc(false);
       if (thaiDescInput.trim()) setUseThai(true);
-      toast.success("Thai translation updated!");
-    } catch { toast.error("Failed to save translation."); }
-  };
-
-  const handleAskGuru = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatInput.trim() || isChatLoading) return;
-
-    const question = chatInput.trim();
-    const newHistory = [...chatHistory, { role: "user" as const, text: question }];
-    setChatHistory(newHistory);
-    setChatInput("");
-    setIsChatLoading(true);
-
-    try {
-      const res = await fetch("/api/rule-bot", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          gameName: liveData.name,
-          question,
-          description: liveData.description,
-          mechanics: liveData.mechanics,
-          minPlayers: liveData.minPlayers,
-          maxPlayers: liveData.maxPlayers,
-          playTime: liveData.playTime,
-          history: chatHistory,
-        }),
-      });
-
-      if (!res.ok) throw new Error(`API returned ${res.status}`);
-
-      const data = await res.json();
-      if (data.answer) {
-        setChatHistory([...newHistory, { role: "ai", text: data.answer }]);
-      } else {
-        throw new Error(data.error || "No answer");
-      }
-    } catch (err) {
-      console.error("Ask Guru failed:", err);
-      setChatHistory([
-        ...newHistory,
-        {
-          role: "ai",
-          text: "ตอนนี้ระบบ AI มีผู้ใช้งานเยอะและไม่ตอบสนอง กรุณาลองใหม่อีกครั้งในอีกสักครู่ / The AI is currently overloaded with requests — please try again in a moment.",
-        },
-      ]);
-    } finally {
-      setIsChatLoading(false);
-    }
+      toast.success(t('gameDetails.thaiUpdated'));
+    } catch { toast.error(t('gameDetails.thaiFailed')); }
   };
 
   const timeDisplay = liveData.minPlayTime !== liveData.maxPlayTime ? `${liveData.minPlayTime}–${liveData.maxPlayTime}` : liveData.playTime;
@@ -179,18 +131,12 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
   const dimensions = liveData.dimensions;
   const hasDimensions = dimensions?.width > 0 && dimensions?.length > 0 && dimensions?.depth > 0;
 
-  const createMarkup = (html: string) => {
-    if (!html) return { __html: "No description provided." };
-    const clean = html.replace(/&#10;/g, '<br/>').replace(/&mdash;/g, '—').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&rsquo;/g, "'");
-    return { __html: clean };
-  };
-
   return (
     <div {...overlayProps} className="fixed inset-0 bg-slate-900/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in zoom-in duration-300">
       <div {...panelProps} className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
         <div className="p-4 border-b dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 shrink-0">
           <h2 className="font-black text-slate-900 dark:text-white text-xl flex items-center gap-2"><Info className="text-indigo-600 dark:text-indigo-400" /> {t('gameDetails.title')}</h2>
-          <button onClick={onClose}><X size={24} className="text-slate-500 hover:text-slate-900 dark:hover:text-white" /></button>
+          <button onClick={onClose} aria-label={t('common.close')}><X size={24} className="text-slate-500 hover:text-slate-900 dark:hover:text-white" /></button>
         </div>
 
         <div className="p-6 overflow-y-auto flex-1 space-y-8 custom-scrollbar">
@@ -206,8 +152,8 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                     />
                     <button
                       type="button"
-                      aria-label="View image fullscreen"
-                      title="View fullscreen"
+                      aria-label={t('gameDetails.viewFullscreen')}
+                      title={t('gameDetails.viewFullscreen')}
                       onClick={() => setIsFullscreen(true)}
                       className="absolute inset-0 cursor-zoom-in group/fullscreen"
                     >
@@ -226,7 +172,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                   <>
                     <button
                       type="button"
-                      aria-label="Previous image"
+                      aria-label={t('gameDetails.previousImage')}
                       onClick={() => setActiveImageIndex((i) => (i - 1 + carouselImages.length) % carouselImages.length)}
                       className="absolute left-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
                     >
@@ -234,7 +180,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                     </button>
                     <button
                       type="button"
-                      aria-label="Next image"
+                      aria-label={t('gameDetails.nextImage')}
                       onClick={() => setActiveImageIndex((i) => (i + 1) % carouselImages.length)}
                       className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
                     >
@@ -248,7 +194,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                         <button
                           key={img}
                           type="button"
-                          aria-label={`Show image ${idx + 1}`}
+                          aria-label={t('gameDetails.showImage', { number: idx + 1 })}
                           onClick={() => setActiveImageIndex(idx)}
                           className={`h-1.5 rounded-full transition-all ${idx === safeImageIndex ? 'bg-white w-3' : 'bg-white/50 w-1.5'}`}
                         />
@@ -275,14 +221,14 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                   ) : hasRating ? (
                     <span className="inline-flex items-center gap-1.5 text-sm font-black text-slate-700 dark:text-slate-300">
                       <BggRatingHex rating={ratingValue} size="md" />
-                      <span className="text-[10px] font-bold uppercase tracking-wide opacity-70">/ 10 BGG</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wide opacity-70">{t('gameDetails.bggOutOf10')}</span>
                     </span>
                   ) : null}
                   {loading ? (
                     <span className="h-6 w-24 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse" aria-hidden="true" />
                   ) : liveData.rank ? (
                     <span className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1 rounded-full border border-indigo-200 dark:border-indigo-800">
-                      #{liveData.rank} BGG Rank
+                      {t('gameDetails.bggRank', { rank: liveData.rank })}
                     </span>
                   ) : null}
                   {weight && (
@@ -334,24 +280,26 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                   <Layers size={16} /> {t('gameDetails.sleeveGuide')}
                 </a>
 
-                <div className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 font-bold text-sm rounded-lg border border-emerald-200 dark:border-emerald-800">
-                  <PiggyBank size={16} />
-                  {isEditingPrice ? (
-                    <div className="flex items-center gap-1">
-                      ฿<input type="number" value={price} onChange={e => setPrice(e.target.value)} placeholder="0.00" className="w-16 bg-transparent border-b border-emerald-300 dark:border-emerald-700 outline-none px-1" autoFocus />
-                      <button onClick={handleSavePrice} className="hover:text-emerald-900 dark:hover:text-white p-1"><Check size={14} /></button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1 cursor-pointer group" onClick={() => setIsEditingPrice(true)}>
-                      {liveData.pricePaid ? (
-                        <span>{t('gameDetails.roi')}: <strong className="text-emerald-900 dark:text-emerald-200">฿{costPerPlay}</strong> {t('gameDetails.perPlay')}</span>
-                      ) : (
-                        <span>{t('gameDetails.setCost')}</span>
-                      )}
-                      <Edit3 size={12} className="opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </div>
-                  )}
-                </div>
+                {(canEdit || liveData.pricePaid) && (
+                  <div className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 font-bold text-sm rounded-lg border border-emerald-200 dark:border-emerald-800">
+                    <PiggyBank size={16} />
+                    {isEditingPrice ? (
+                      <div className="flex items-center gap-1">
+                        ฿<input type="number" value={price} onChange={e => setPrice(e.target.value)} placeholder="0.00" className="w-16 bg-transparent border-b border-emerald-300 dark:border-emerald-700 outline-none px-1" autoFocus />
+                        <button onClick={handleSavePrice} aria-label={t('common.save')} className="hover:text-emerald-900 dark:hover:text-white p-1"><Check size={14} /></button>
+                      </div>
+                    ) : (
+                      <div className={`flex items-center gap-1 group ${canEdit ? "cursor-pointer" : ""}`} onClick={() => { if (canEdit) setIsEditingPrice(true); }}>
+                        {liveData.pricePaid ? (
+                          <span>{t('gameDetails.roi')}: <strong className="text-emerald-900 dark:text-emerald-200">฿{costPerPlay}</strong> {t('gameDetails.perPlay')}</span>
+                        ) : (
+                          <span>{t('gameDetails.setCost')}</span>
+                        )}
+                        {canEdit && <Edit3 size={12} className="opacity-0 group-hover:opacity-100 transition-opacity" />}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
             </div>
@@ -360,7 +308,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4">
             <div>
               <div className="flex items-center justify-between mb-3">
-                <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest">{t('gameDetails.pubDesc')}</h4>
+                <h4 className="text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">{t('gameDetails.pubDesc')}</h4>
 
                 {liveData.description_th && (
                   <div className="flex gap-1 bg-slate-100 dark:bg-slate-700 p-0.5 rounded-lg text-xs font-bold shadow-inner">
@@ -393,48 +341,72 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
                 </div>
               ) : (
                 <div className="relative group/desc">
-                  <button onClick={() => setIsEditingThaiDesc(true)} className="absolute -top-1 right-0 p-1.5 bg-slate-100 hover:bg-indigo-50 dark:bg-slate-700 dark:hover:bg-indigo-900/50 text-slate-500 hover:text-indigo-600 dark:text-slate-400 rounded-lg border border-slate-200 dark:border-slate-600 opacity-0 group-hover/desc:opacity-100 transition-all flex items-center gap-1 text-xs font-bold z-10">
+                {canEdit && (
+                  <button onClick={() => setIsEditingThaiDesc(true)} className="absolute -top-1 right-0 p-1.5 bg-slate-100 hover:bg-indigo-50 dark:bg-slate-700 dark:hover:bg-indigo-900/50 text-slate-500 hover:text-indigo-600 dark:text-slate-400 rounded-lg border border-slate-200 dark:border-slate-600 opacity-100 md:opacity-0 md:group-hover/desc:opacity-100 transition-all flex items-center gap-1 text-xs font-bold z-10">
                     <Languages size={14} /> {liveData.description_th ? t('gameDetails.editTrans') : t('gameDetails.addThai')}
                   </button>
+                )}
 
                   {useThai && liveData.description_th ? (
                     <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed font-medium whitespace-pre-line bg-slate-50/50 dark:bg-slate-900/20 p-4 rounded-xl border border-slate-100 dark:border-slate-800 shadow-inner">
                       {liveData.description_th}
                     </div>
                   ) : (
-                    <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed prose prose-sm dark:prose-invert max-w-none" dangerouslySetInnerHTML={createMarkup(liveData.description)} />
+                    <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                      {htmlToPlainText(liveData.description) || t('gameDetails.noDescription')}
+                    </div>
                   )}
                 </div>
               )}
             </div>
 
             <div>
-              <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-2"><History size={16} /> {t('gameDetails.matchHistory', { count: history.length })}</h4>
+              <h4 className="text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 flex items-center gap-2"><History size={16} /> {t('gameDetails.matchHistory', { count: history.length })}</h4>
               <div className="space-y-3">
                 {history.length === 0 ? (
                   <div className="text-center py-6 bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-100 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-medium text-sm">{t('gameDetails.noHistory')}</div>
                 ) : (
                   history.map((record) => {
                     const playersInPlay = Array.isArray(record.players) ? record.players : [];
-                    const maxScore = playersInPlay.length ? Math.max(...playersInPlay.map((p: any) => Number(p.score || 0))) : 0;
-                    const sortedPlayers = [...playersInPlay].sort((a: any, b: any) => Number(b.score || 0) - Number(a.score || 0));
+                    const winners = getWinningPlayers(record);
+                    const sortedPlayers = [...playersInPlay].sort((a: any, b: any) => {
+                      const aWin = winners.includes(a) ? 0 : 1;
+                      const bWin = winners.includes(b) ? 0 : 1;
+                      if (aWin !== bWin) return aWin - bWin;
+                      return record.lowestWins ? Number(a.score || 0) - Number(b.score || 0) : Number(b.score || 0) - Number(a.score || 0);
+                    });
                     return (
                       <div key={record.id} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-4 shadow-sm space-y-3">
                         <div className="flex justify-between items-center text-xs text-slate-500 dark:text-slate-400 font-bold border-b dark:border-slate-700 pb-2 border-slate-100">
-                          <span className="flex items-center gap-1"><Calendar size={14} /> {record.playedAt?.toDate() ? new Date(record.playedAt.toDate()).toLocaleDateString() : t('gameDetails.justNow')}</span>
-                          <span>{t('gameDetails.loggedBy', { name: record.loggedBy || "Friend" })}</span>
+                          <span className="flex items-center gap-1"><Calendar size={14} /> {record.playedAt?.toDate() ? new Date(record.playedAt.toDate()).toLocaleDateString(i18n.language) : t('gameDetails.justNow')}</span>
+                          <span>{t('gameDetails.loggedBy', { name: record.loggedBy || t('scores.friend') })}</span>
                         </div>
-                        <div className="space-y-1.5">
-                          {sortedPlayers.map((p: any, pIdx: number) => (
-                            <div key={pIdx} className="flex justify-between items-center text-sm font-semibold">
-                              <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">{Number(p.score) === maxScore && maxScore > 0 && <Trophy className="text-amber-500 shrink-0" size={14} />} {p.name}</span>
-                              <div className="text-right">
-                                <span className="font-black text-slate-900 dark:text-white">{p.score} {t('gameDetails.pts')}</span>
-                                {p.rawExpression && p.rawExpression !== String(p.score) && <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-normal">({p.rawExpression})</span>}
-                              </div>
+                        {isCoopPlay(record) ? (
+                          <>
+                            <div className="text-center py-1 border-b dark:border-slate-700 border-slate-100">
+                              {record.coopResult === "win" ? (
+                                <span className="text-emerald-600 dark:text-emerald-400 font-black flex items-center justify-center gap-1.5"><CheckCircle size={16}/> {t('scores.coopVictory')}</span>
+                              ) : (
+                                <span className="text-red-600 dark:text-red-400 font-black flex items-center justify-center gap-1.5"><XCircle size={16}/> {t('scores.coopDefeat')}</span>
+                              )}
                             </div>
-                          ))}
-                        </div>
+                            <div className="text-sm font-medium text-slate-600 dark:text-slate-300 flex items-center gap-2 flex-wrap">
+                              <Users size={14} /> {playersInPlay.map((p: any) => p.name).join(", ")}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {sortedPlayers.map((p: any, pIdx: number) => (
+                              <div key={pIdx} className="flex justify-between items-center text-sm font-semibold">
+                                <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">{winners.includes(p) && <Trophy className="text-amber-500 shrink-0" size={14} />} {p.name}</span>
+                                <div className="text-right">
+                                  <span className="font-black text-slate-900 dark:text-white">{p.score} {t('gameDetails.pts')}</span>
+                                  {p.rawExpression && p.rawExpression !== String(p.score) && <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-normal">({p.rawExpression})</span>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -448,7 +420,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
           )}
 
           <div className="md:col-span-2 border-t border-slate-200 dark:border-slate-700 pt-6">
-            <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+            <h4 className="text-sm font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
               <BookOpen size={16} className="text-indigo-500" />
               {t('gameDetails.rulesAndVideos')}
             </h4>
@@ -499,58 +471,6 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
               </div>
             </div>
           </div>
-
-          <div className="mt-4">
-            <button
-              onClick={() => setIsChatOpen(!isChatOpen)}
-              className={`w-full py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition shadow-sm border ${isChatOpen ? 'bg-indigo-600 text-white border-indigo-700' : 'bg-gradient-to-r from-indigo-50 dark:from-indigo-900/30 to-purple-50 dark:to-purple-900/30 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800 hover:shadow-md'}`}
-            >
-              <Bot size={18} /> {isChatOpen ? "Close AI Guru" : "💬 ถามกติกา AI (Ask Rule Guru)"}
-            </button>
-
-            {isChatOpen && (
-              <div className="mt-3 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl overflow-hidden shadow-inner flex flex-col h-80 animate-in slide-in-from-top-2 duration-200">
-                <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
-                  {chatHistory.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center opacity-60">
-                      <Bot size={32} className="text-indigo-500 mb-2" />
-                      <p className="text-sm font-bold text-slate-500 dark:text-slate-400">AI ผู้ช่วยกติกาสำหรับ {liveData.name}</p>
-                      <p className="text-xs font-medium text-slate-400 mt-1">พิมพ์คำถามที่คุณสงสัยได้เลย เช่น &quot;เซ็ตอัปเกมเล่น 3 คนยังไง?&quot;</p>
-                    </div>
-                  ) : (
-                    chatHistory.map((msg, i) => (
-                      <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                        <div className={`max-w-[85%] p-3 rounded-2xl text-sm font-medium leading-relaxed ${msg.role === "user" ? "bg-indigo-600 text-white rounded-br-sm shadow-sm" : "bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 rounded-bl-sm border border-slate-200 dark:border-slate-700"}`}>
-                          {msg.text}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                  {isChatLoading && (
-                    <div className="flex justify-start">
-                      <div className="p-3 bg-slate-100 dark:bg-slate-800 rounded-2xl rounded-bl-sm flex items-center gap-2 text-indigo-500">
-                        <Loader2 size={16} className="animate-spin" /> <span className="text-xs font-bold">กำลังค้นหากฎ...</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <form onSubmit={handleAskGuru} className="p-3 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="พิมพ์คำถามกติกาที่นี่..."
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500 text-slate-900 dark:text-white"
-                  />
-                  <button type="submit" disabled={isChatLoading || !chatInput.trim()} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-400 text-white p-2 rounded-lg transition shadow-sm">
-                    <Send size={18} />
-                  </button>
-                </form>
-              </div>
-            )}
-          </div>
-
         </div>
       </div>
 
@@ -561,7 +481,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
         >
           <button
             type="button"
-            aria-label="Close fullscreen image"
+            aria-label={t('common.close')}
             onClick={(e) => { e.stopPropagation(); setIsFullscreen(false); }}
             className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors"
           >
@@ -579,7 +499,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
             <>
               <button
                 type="button"
-                aria-label="Previous image"
+                aria-label={t('gameDetails.previousImage')}
                 onClick={(e) => {
                   e.stopPropagation();
                   setActiveImageIndex((i) => (i - 1 + carouselImages.length) % carouselImages.length);
@@ -590,7 +510,7 @@ export function GameDetailsModal({ game, onClose }: { game: any; onClose: () => 
               </button>
               <button
                 type="button"
-                aria-label="Next image"
+                aria-label={t('gameDetails.nextImage')}
                 onClick={(e) => {
                   e.stopPropagation();
                   setActiveImageIndex((i) => (i + 1) % carouselImages.length);

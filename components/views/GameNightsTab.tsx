@@ -8,11 +8,13 @@ import { CalendarDays, MapPin, Users, CheckCircle2, XCircle, Plus, X, Trophy, Cl
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next"; // NEW
 import { useModalClose } from "@/lib/useModalClose";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { Game, GameNight, ProposedGame } from "@/lib/types";
 
 export function GameNightsTab({ userGames }: { userGames: Game[] }) {
   const { user, userNickname, userProfile } = useAuthGroup();
-  const { t } = useTranslation(); // NEW
+  const { t, i18n } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
   
   const [events, setEvents] = useState<GameNight[]>([]);
   const [loading, setLoading] = useState(true);
@@ -134,7 +136,8 @@ export function GameNightsTab({ userGames }: { userGames: Game[] }) {
   };
 
   const handleDeleteEvent = async (eventId: string) => {
-    if (!confirm(t('gameNights.cancelConfirm'))) return;
+    const confirmed = await confirm({ message: t('gameNights.cancelConfirm'), danger: true, confirmLabel: t('gameNights.cancelEvent') });
+    if (!confirmed) return;
     try { await deleteDoc(doc(db, "gameNights", eventId)); toast.success(t('gameNights.cancelSuccess')); } 
     catch { toast.error(t('gameNights.cancelFail')); }
   };
@@ -289,7 +292,7 @@ export function GameNightsTab({ userGames }: { userGames: Game[] }) {
           if (item.kind === "divider") {
             return (
               <div key="past-events-divider" className="flex items-center gap-3 pt-5 mt-1 border-t-2 border-dashed border-slate-200 dark:border-slate-700">
-                <span className="text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">{item.label}</span>
+                <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">{item.label}</span>
               </div>
             );
           }
@@ -312,12 +315,12 @@ export function GameNightsTab({ userGames }: { userGames: Game[] }) {
           const guestsGoingCount = goingIds.length;
           
           const goingNames = goingIds.map(id => {
-            if (id === user?.uid) return "You";
+            if (id === user?.uid) return t('gameNights.you');
             if (id === event.hostId) return event.hostName;
             if (id.startsWith("Guest_")) return id.replace("Guest_", "");
             const friend = friendsList.find(f => f.uid === id);
             if (friend) return friend.nickname;
-            return "Friend";
+            return t('gameNights.friend');
           });
 
           return (
@@ -326,7 +329,7 @@ export function GameNightsTab({ userGames }: { userGames: Game[] }) {
                 <div>
                   <div className="flex justify-between items-start mb-2">
                     <span className="text-[10px] font-black uppercase tracking-widest bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-400 px-2 py-0.5 rounded">
-                      {new Date(event.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
+                      {new Date(`${event.date}T00:00:00`).toLocaleDateString(i18n.language, { weekday: 'short', month: 'short', day: 'numeric' })}
                     </span>
                     {isHost && <button onClick={() => handleDeleteEvent(event.id)} className="text-slate-400 hover:text-red-500 transition" title={t('gameNights.cancelEvent')}><X size={16}/></button>}
                   </div>
@@ -410,6 +413,7 @@ export function GameNightsTab({ userGames }: { userGames: Game[] }) {
           );
         })}
       </div>
+      {confirmDialog}
     </div>
   );
 }

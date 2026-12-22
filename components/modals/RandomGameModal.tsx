@@ -12,7 +12,7 @@ export function RandomGameModal({ game, onClose }: { game: Game; onClose: () => 
     <div {...overlayProps} className="fixed inset-0 bg-slate-900/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in zoom-in duration-300">
       <div {...panelProps} className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-sm flex flex-col overflow-hidden text-center">
         <div className="bg-indigo-600 p-6 text-white relative">
-          <button onClick={onClose} className="absolute top-4 right-4 text-white/70 hover:text-white"><X size={24} /></button>
+          <button onClick={onClose} aria-label={t('common.close')} className="absolute top-4 right-4 text-white/70 hover:text-white"><X size={24} /></button>
           <Shuffle size={40} className="mx-auto mb-2 text-indigo-200" />
           <h2 className="text-2xl font-black">{t('random.title')}</h2>
         </div>

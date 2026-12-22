@@ -3,7 +3,7 @@
 import { useAuthGroup } from "@/components/AuthGroupProvider";
 import { signInWithPopup, googleProvider, auth, db } from "@/lib/firebase";
 import { useState, useEffect, useMemo, useRef, useCallback, memo } from "react";
-import { collection, query, where, onSnapshot, doc, updateDoc, deleteDoc, writeBatch, getDocs, getDoc, setDoc, serverTimestamp, addDoc } from "firebase/firestore";
+import { collection, query, where, doc, updateDoc, deleteDoc, writeBatch, getDocs, getDoc, setDoc, serverTimestamp, addDoc } from "firebase/firestore";
 import dynamic from "next/dynamic";
 import NextImage from "next/image";
 import { Library, Menu, Plus, UserPlus, BookOpen, ListChecks, Filter, Users, ArrowDownAZ, Shuffle, X, Sun, Moon, LayoutGrid, LayoutList, Trophy, Image as ImageIcon, ChevronDown, ArrowUp } from "lucide-react";
@@ -14,6 +14,12 @@ import { useTranslation } from "react-i18next";
 import { Sidebar } from "@/components/Sidebar";
 import { GameCard } from "@/components/GameCard";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { GameGridErrorBoundary, ModalErrorBoundary } from "@/components/ErrorBoundaries";
+import { useUserGames } from "@/lib/hooks/useUserGames";
+import { usePlayCounts } from "@/lib/hooks/usePlayCounts";
+import { matchesBestPlayers, matchesPlayTime, matchesWeight, type TimeFilter, type WeightFilter } from "@/lib/libraryFilters";
 
 // Heavy views/modals are split into separate chunks and loaded on demand.
 const ExploreTab = dynamic(() => import("@/components/views/RecommendationsTab").then((m) => m.ExploreTab), { ssr: false });
@@ -37,6 +43,9 @@ import { Game, Group } from "@/lib/types";
 const EMPTY_GAMES: Game[] = [];
 const GAMES_PER_BATCH = 24;
 
+type SortOption = "recent" | "alpha" | "year" | "plays" | "rating" | "weight";
+type ViewMode = "grid" | "compact" | "imageShape";
+
 const LOGIN_GAME_COVERS = [
   "https://cf.geekdo-images.com/x3zxjr-Vw5iU4yDPg70Jgw__original/img/FpyxH41Y6_ROoePAilPNEhXnzO8=/0x0/filters:format(jpeg)/pic3490053.jpg",
   "https://cf.geekdo-images.com/-Qer2BBPG7qGGDu6KcVDIw__original/img/PlzAH7swN1nsFxOXbfUvE3TkE5w=/0x0/filters:format(png)/pic2452831.png",
@@ -45,8 +54,6 @@ const LOGIN_GAME_COVERS = [
   "https://cf.geekdo-images.com/wg9oOLcsKvDesSUdZQ4rxw__original/img/thIqWDnH9utKuoKVEUqveDixprI=/0x0/filters:format(jpeg)/pic3536616.jpg",
   "https://cf.geekdo-images.com/PhjygpWSo-0labGrPBMyyg__original/img/mZzaBAEEJpMlHWWmC0R6Su0OibQ=/0x0/filters:format(jpeg)/pic5666597.jpg",
 ];
-
-type BggRatingResult = { bggId?: string | number; rating?: string | number; weight?: string | number };
 
 // Image Shape View Component - Masonry layout based on box dimensions
 interface ImageShapeViewProps {
@@ -84,17 +91,19 @@ const ImageShapeView = memo(function ImageShapeView({ games, onOpenDetails, onLo
         className="break-inside-avoid w-full"
       >
         <div
-          role="button"
-          tabIndex={0}
-          onClick={() => onOpenDetails(game)}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenDetails(game); } }}
-          className="group relative bg-slate-900 rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 cursor-pointer overflow-hidden w-full flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="group relative bg-slate-900 rounded-xl shadow-xs hover:shadow-lg transition-all duration-300 overflow-hidden w-full flex flex-col"
         >
+          <button
+            type="button"
+            onClick={() => onOpenDetails(game)}
+            aria-label={game.name}
+            className="absolute inset-0 z-[1] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 rounded-xl"
+          />
           {game.image ? (
             <div className="relative w-full" style={{ aspectRatio: game.aspectRatio }}>
               <NextImage
                 src={game.image}
-                alt={game.name}
+                alt=""
                 fill
                 sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                 className="object-cover group-hover:scale-105 transition-transform duration-300"
@@ -113,7 +122,7 @@ const ImageShapeView = memo(function ImageShapeView({ games, onOpenDetails, onLo
           <div className="absolute inset-0 border border-slate-200/50 dark:border-slate-700/50 rounded-xl pointer-events-none" />
 
           {/* Game info overlay on hover */}
-          <div className="absolute bottom-0 left-0 right-0 p-3 transform translate-y-full opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 z-10">
+          <div className="absolute bottom-0 left-0 right-0 p-3 transform translate-y-full opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 z-10 pointer-events-none">
             <h4 className="font-bold text-white text-sm truncate mb-1">{game.name}</h4>
             <p className="text-slate-300 text-xs font-medium">
               {game.minPlayers || "?"}-{game.maxPlayers || "?"} players • {game.playTime || "?"} mins
@@ -122,11 +131,8 @@ const ImageShapeView = memo(function ImageShapeView({ games, onOpenDetails, onLo
 
           {/* Log Score button overlay */}
           <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onLogScore(game);
-            }}
-            className="absolute top-2 right-2 p-2 bg-indigo-600 text-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity hover:bg-indigo-500 z-10"
+            onClick={() => onLogScore(game)}
+            className="absolute top-2 right-2 p-2 bg-indigo-600 text-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-indigo-500 z-10"
             title={t('gameCard.logScore')}
             aria-label={`${t('gameCard.logScore')} ${game.name}`}
           >
@@ -158,33 +164,18 @@ export default function Home() {
 
   const [currentView, setCurrentView] = useState<"library" | "recommendations" | "analytics" | "friends" | "events">("library");
   const [userTheme, setUserTheme] = useState("light");
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [themeReady, setThemeReady] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(IS_DEV);
 
-  // Load filter/sort preferences from localStorage
-  const [searchQuery, setSearchQuery] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('boardgame-tracker-searchQuery') || "";
-    }
-    return "";
-  });
-  const [sortOption, setSortOption] = useState<"recent" | "alpha" | "year" | "plays">(() => {
-    if (typeof window !== 'undefined') {
-      return (localStorage.getItem('boardgame-tracker-sortOption') as "recent" | "alpha" | "year" | "plays") || "recent";
-    }
-    return "recent";
-  });
-  const [playerFilter, setPlayerFilter] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('boardgame-tracker-playerFilter') || "";
-    }
-    return "";
-  });
-  const [viewMode, setViewMode] = useState<"grid" | "compact" | "imageShape">(() => {
-    if (typeof window !== 'undefined') {
-      return (localStorage.getItem('boardgame-tracker-viewMode') as "grid" | "compact" | "imageShape") || "grid";
-    }
-    return "grid";
-  });
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortOption, setSortOption] = useState<SortOption>("recent");
+  const [playerFilter, setPlayerFilter] = useState("");
+  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const [bestOnly, setBestOnly] = useState(false);
+  const [unplayedOnly, setUnplayedOnly] = useState(false);
+  const [weightFilter, setWeightFilter] = useState<WeightFilter>("any");
+  const [timeFilter, setTimeFilter] = useState<TimeFilter>("any");
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -211,22 +202,63 @@ export default function Home() {
   // Mobile nav hide on scroll down
 
 
-  // Games data from hook (will be implemented via useAuthGroup enhancement)
-  const [games, setGames] = useState<Game[]>(IS_DEV ? DEV_MOCK_GAMES : []);
-  const [gamesLoading, setGamesLoading] = useState(!IS_DEV);
-  const [playCounts, setPlayCounts] = useState<Record<string, number>>({});
-  const ratingBackfillIds = useRef<Set<string>>(new Set());
-  const [ratingsPending, setRatingsPending] = useState<Set<string>>(new Set());
+  const { games, loading: gamesLoading, ratingsPending } = useUserGames({
+    user,
+    userProfile,
+    activeGroup,
+    enabled: settingsLoaded,
+    isDev: IS_DEV,
+    devGames: DEV_MOCK_GAMES,
+  });
+  const { playCounts } = usePlayCounts(user, userProfile, settingsLoaded, IS_DEV);
+  const { confirm, confirmDialog } = useConfirm();
 
-  // Render-phase resets: clear dependent state the moment its scope changes,
-  // instead of doing it synchronously inside an effect.
-  const playCountsKey = user ? `${user.uid}|${userProfile?.partnerId ?? ""}` : "";
-  const [prevPlayCountsKey, setPrevPlayCountsKey] = useState(playCountsKey);
-  if (playCountsKey !== prevPlayCountsKey) {
-    setPrevPlayCountsKey(playCountsKey);
-    setPlayCounts({});
-  }
+  // Preferences live in localStorage, which only exists on the client. Load them
+  // after mount so the server and client render identical HTML.
+  useEffect(() => {
+    const stored = (key: string) => localStorage.getItem(key) ?? "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists on the client; defaults keep SSR and hydration identical
+    setSearchQuery(stored('boardgame-tracker-searchQuery'));
+    setPlayerFilter(stored('boardgame-tracker-playerFilter'));
+    setBestOnly(stored('boardgame-tracker-bestOnly') === "true");
+    setUnplayedOnly(stored('boardgame-tracker-unplayedOnly') === "true");
 
+    const sort = stored('boardgame-tracker-sortOption');
+    if (["recent", "alpha", "year", "plays", "rating", "weight"].includes(sort)) setSortOption(sort as SortOption);
+    const view = stored('boardgame-tracker-viewMode');
+    if (["grid", "compact", "imageShape"].includes(view)) setViewMode(view as ViewMode);
+    const weight = stored('boardgame-tracker-weightFilter');
+    if (["light", "medium", "heavy"].includes(weight)) setWeightFilter(weight as WeightFilter);
+    const time = stored('boardgame-tracker-timeFilter');
+    if (["short", "medium", "long", "epic"].includes(time)) setTimeFilter(time as TimeFilter);
+    const theme = stored('boardgame-tracker-theme');
+    if (theme === "dark" || theme === "light") setUserTheme(theme);
+
+    setThemeReady(true);
+    setPrefsLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!user || IS_DEV) return;
+    const fetchPref = async () => {
+      try {
+        const snap = await getDoc(doc(db, "userPreferences", user.uid));
+        if (snap.exists() && snap.data().theme) setUserTheme(snap.data().theme);
+      } catch { /* stored preferences are optional */ } finally { setSettingsLoaded(true); }
+    };
+    fetchPref();
+  }, [user]);
+
+  // Apply the theme after preferences are read. The inline script in layout.tsx
+  // already set the class before paint, so dark users don't see a light flash.
+  useEffect(() => {
+    if (!themeReady) return;
+    document.documentElement.classList.toggle("dark", userTheme === "dark");
+    document.documentElement.style.colorScheme = userTheme === "dark" ? "dark" : "light";
+    localStorage.setItem('boardgame-tracker-theme', userTheme);
+  }, [userTheme, themeReady]);
+
+  // Clear list-scoped UI the moment its scope changes.
   const scopeKey = `${activeGroup?.id ?? ""}::${currentView}`;
   const [prevScopeKey, setPrevScopeKey] = useState(scopeKey);
   if (scopeKey !== prevScopeKey) {
@@ -235,160 +267,29 @@ export default function Home() {
     setSelectedGameIds([]);
     setSearchQuery("");
     setPlayerFilter("");
+    setBestOnly(false);
+    setUnplayedOnly(false);
+    setWeightFilter("any");
+    setTimeFilter("any");
     setIsFilterOpen(false);
   }
 
+  // Persist UI preferences once they have been read from localStorage.
   useEffect(() => {
-    if (!user || IS_DEV) { setSettingsLoaded(true); return; }
-    const fetchPref = async () => {
-      try {
-        const snap = await getDoc(doc(db, "userPreferences", user.uid));
-        if (snap.exists() && snap.data().theme) {
-          const loadedTheme = snap.data().theme;
-          setUserTheme(loadedTheme);
-          if (loadedTheme === "dark") document.documentElement.classList.add("dark");
-          else document.documentElement.classList.remove("dark");
-        } else {
-          document.documentElement.classList.remove("dark");
-        }
-      } catch { /* stored preferences are optional */ } finally { setSettingsLoaded(true); }
-    };
-    fetchPref();
-  }, [user]);
-
-  useEffect(() => {
-    if (IS_DEV) return;
-    if (!user || !settingsLoaded || !userProfile) return;
-    const targetUids = [user.uid];
-    if (userProfile.isCouple && userProfile.partnerId) {
-      targetUids.push(userProfile.partnerId);
-    }
-    const q = activeGroup === null
-      ? query(collection(db, "userGames"), where("userId", "in", targetUids))
-      : query(collection(db, "userGames"), where("groupIds", "array-contains", activeGroup.id));
-
-    const unsub = onSnapshot(q, (snap) => {
-      setGames(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Game)));
-      setGamesLoading(false);
-    });
-    return () => unsub();
-  }, [activeGroup, user, settingsLoaded, userProfile]);
-
-  // Backfill BoardGameGeek scores/weight for games saved before they were stored.
-  useEffect(() => {
-    if (IS_DEV || !user) return;
-
-    const missingIds = Array.from(new Set(
-      games
-        .filter((game) => game.bggId && (
-          !(Number.parseFloat(game.rating || "") > 0) ||
-          !(Number.parseFloat(game.weight || "") > 0)
-        ))
-        .map((game) => String(game.bggId))
-        .filter((id) => !ratingBackfillIds.current.has(id))
-    ));
-
-    if (missingIds.length === 0) return;
-    missingIds.forEach((id) => ratingBackfillIds.current.add(id));
-    setRatingsPending((prev) => {
-      const next = new Set(prev);
-      missingIds.forEach((id) => next.add(id));
-      return next;
-    });
-
-    (async () => {
-      const details: Record<string, { rating?: string; weight?: string }> = {};
-
-      for (let i = 0; i < missingIds.length; i += 20) {
-        const chunk = missingIds.slice(i, i + 20);
-        try {
-          const res = await fetch(`/api/bgg?ids=${chunk.join(',')}`);
-          if (!res.ok) continue;
-          const data: unknown = await res.json();
-          if (!Array.isArray(data)) continue;
-
-          data.forEach((raw) => {
-            const item = raw as BggRatingResult;
-            if (!item?.bggId) return;
-            const rating = Number.parseFloat(String(item.rating ?? "")) > 0 ? String(item.rating) : undefined;
-            const weight = Number.parseFloat(String(item.weight ?? "")) > 0 ? String(item.weight) : undefined;
-            if (rating || weight) details[String(item.bggId)] = { rating, weight };
-          });
-        } catch { /* ignore chunk failures and keep existing card data */ }
-      }
-
-      setRatingsPending((prev) => {
-        if (prev.size === 0) return prev;
-        const next = new Set(prev);
-        missingIds.forEach((id) => next.delete(id));
-        return next;
-      });
-
-      if (Object.keys(details).length === 0) return;
-      setGames((prev) => prev.map((game) => {
-        const detail = details[String(game.bggId)];
-        if (!detail) return game;
-        const next = { ...game };
-        if (detail.rating && !(Number.parseFloat(game.rating || "") > 0)) next.rating = detail.rating;
-        if (detail.weight && !(Number.parseFloat(game.weight || "") > 0)) next.weight = detail.weight;
-        return next;
-      }));
-    })();
-  }, [games, user]);
-
-  useEffect(() => {
-    if (IS_DEV || !user) return;
-
-    const targetUids = [user.uid];
-    if (userProfile?.isCouple && userProfile.partnerId) targetUids.push(userProfile.partnerId);
-    const q = query(collection(db, "gamePlays"), where("userId", "in", targetUids));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const counts: Record<string, number> = {};
-      snapshot.docs.forEach((play) => {
-        const bggId = play.data().bggId;
-        if (bggId != null) {
-          const key = String(bggId);
-          counts[key] = (counts[key] || 0) + 1;
-        }
-      });
-      setPlayCounts(counts);
-    }, (error) => {
-      console.error("Failed to load game play counts.", error);
-    });
-
-    return () => unsubscribe();
-  }, [user, userProfile]);
-
-  // Persist filter/sort preferences to localStorage
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('boardgame-tracker-searchQuery', searchQuery);
-    }
-  }, [searchQuery]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('boardgame-tracker-sortOption', sortOption);
-    }
-  }, [sortOption]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('boardgame-tracker-playerFilter', playerFilter);
-    }
-  }, [playerFilter]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('boardgame-tracker-viewMode', viewMode);
-    }
-  }, [viewMode]);
+    if (!prefsLoaded) return;
+    localStorage.setItem('boardgame-tracker-searchQuery', searchQuery);
+    localStorage.setItem('boardgame-tracker-sortOption', sortOption);
+    localStorage.setItem('boardgame-tracker-playerFilter', playerFilter);
+    localStorage.setItem('boardgame-tracker-viewMode', viewMode);
+    localStorage.setItem('boardgame-tracker-bestOnly', String(bestOnly));
+    localStorage.setItem('boardgame-tracker-unplayedOnly', String(unplayedOnly));
+    localStorage.setItem('boardgame-tracker-weightFilter', weightFilter);
+    localStorage.setItem('boardgame-tracker-timeFilter', timeFilter);
+  }, [prefsLoaded, searchQuery, sortOption, playerFilter, viewMode, bestOnly, unplayedOnly, weightFilter, timeFilter]);
 
   const toggleTheme = async () => {
     const newTheme = userTheme === "light" ? "dark" : "light";
     setUserTheme(newTheme);
-    if (newTheme === "dark") document.documentElement.classList.add("dark");
-    else document.documentElement.classList.remove("dark");
     if (user) await setDoc(doc(db, "userPreferences", user.uid), { theme: newTheme }, { merge: true });
   };
 
@@ -404,25 +305,29 @@ export default function Home() {
   const handleAssign = useCallback((e: React.MouseEvent, game: Game) => { e.stopPropagation(); setAssigningGame(game); }, []);
 
   const handleCreateGroup = async () => {
-    const name = prompt(t('home.enterGroupName'));
-    if (name) {
-      try {
-        await addDoc(collection(db, "groups"), { name: name.trim(), ownerId: user?.uid, members: [user?.email || user?.uid], isSystem: false, createdAt: serverTimestamp() });
-        toast.success(t('home.created'));
-        setIsSidebarOpen(true);
-      } catch { toast.error(t('home.failed')); }
-    }
+    const name = await confirm({
+      title: t('sidebar.createNewGroup'),
+      message: t('home.enterGroupName'),
+      input: { placeholder: t('home.groupNamePlaceholder'), required: true },
+      confirmLabel: t('common.create'),
+    });
+    if (typeof name !== "string" || !name) return;
+    try {
+      await addDoc(collection(db, "groups"), { name, ownerId: user?.uid, members: [user?.email || user?.uid], isSystem: false, createdAt: serverTimestamp() });
+      toast.success(t('home.created'));
+      setIsSidebarOpen(true);
+    } catch { toast.error(t('home.failed')); }
   };
 
   const handleDeleteGroup = async (e: React.MouseEvent, groupId: string, groupName: string) => {
     e.stopPropagation();
-    if (confirm(t('home.confirmDeleteGroup', { name: groupName }))) {
-      try {
-        await deleteDoc(doc(db, "groups", groupId));
-        if (activeGroup?.id === groupId) setActiveGroup(null);
-        toast.success(t('home.deleted'));
-      } catch { /* group already gone */ }
-    }
+    const confirmed = await confirm({ message: t('home.confirmDeleteGroup', { name: groupName }), danger: true, confirmLabel: t('common.delete') });
+    if (!confirmed) return;
+    try {
+      await deleteDoc(doc(db, "groups", groupId));
+      if (activeGroup?.id === groupId) setActiveGroup(null);
+      toast.success(t('home.deleted'));
+    } catch { /* group already gone */ }
   };
 
   const handleTogglePin = useCallback(async (e: React.MouseEvent, game: Game) => {
@@ -437,18 +342,21 @@ export default function Home() {
 
   const handleDeleteGame = useCallback(async (e: React.MouseEvent, game: Game) => {
     e.stopPropagation();
-    if (activeGroup === null) {
-      if (confirm(t('home.confirmDeleteLibrary', { name: game.name }))) {
-        await deleteDoc(doc(db, "userGames", game.id));
-        toast.success(t('home.deleted'));
-      }
+    const isLibrary = activeGroup === null;
+    const confirmed = await confirm({
+      message: isLibrary ? t('home.confirmDeleteLibrary', { name: game.name }) : t('home.confirmRemoveList', { name: game.name }),
+      danger: true,
+      confirmLabel: isLibrary ? t('common.delete') : t('common.remove'),
+    });
+    if (!confirmed) return;
+    if (isLibrary) {
+      await deleteDoc(doc(db, "userGames", game.id));
+      toast.success(t('home.deleted'));
     } else {
-      if (confirm(t('home.confirmRemoveList', { name: game.name }))) {
-        await updateDoc(doc(db, "userGames", game.id), { groupIds: (game.groupIds || []).filter((id: string) => id !== activeGroup.id) });
-        toast.success(t('home.removed'));
-      }
+      await updateDoc(doc(db, "userGames", game.id), { groupIds: (game.groupIds || []).filter((id: string) => id !== activeGroup.id) });
+      toast.success(t('home.removed'));
     }
-  }, [activeGroup, t]);
+  }, [activeGroup, confirm, t]);
 
   const handleExport = async () => {
     if (user) {
@@ -486,14 +394,14 @@ export default function Home() {
     } catch { toast.error(t('home.invalidJson')); }
   };
 
-  const filtersKey = `${searchQuery}|${playerFilter}|${sortOption}|${activeGroup?.id ?? ""}|${currentView}`;
+  const filtersKey = `${searchQuery}|${playerFilter}|${bestOnly}|${unplayedOnly}|${weightFilter}|${timeFilter}|${sortOption}|${activeGroup?.id ?? ""}|${currentView}`;
   const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
   if (filtersKey !== prevFiltersKey) {
     setPrevFiltersKey(filtersKey);
     setVisibleGameCount(GAMES_PER_BATCH);
   }
 
-  const { processedGames, parentGamesToRender, expansionsByBaseId } = useMemo(() => {
+  const { parentGamesToRender, expansionsByBaseId } = useMemo(() => {
     const search = searchQuery.trim().toLowerCase();
     const playerCount = Number.parseInt(playerFilter, 10);
 
@@ -502,9 +410,13 @@ export default function Home() {
     if (playerFilter) {
       processed = processed.filter(game =>
         playerCount >= Number.parseInt(game.minPlayers || "0", 10) &&
-        playerCount <= Number.parseInt(game.maxPlayers || "99", 10)
+        playerCount <= Number.parseInt(game.maxPlayers || "99", 10) &&
+        (!bestOnly || matchesBestPlayers(game.bestPlayers, playerCount))
       );
     }
+    if (unplayedOnly) processed = processed.filter(game => !(playCounts[String(game.bggId)] > 0));
+    if (weightFilter !== "any") processed = processed.filter(game => matchesWeight(game.weight, weightFilter));
+    if (timeFilter !== "any") processed = processed.filter(game => matchesPlayTime(game.playTime, timeFilter));
 
     const baseGames = processed.filter(game => !game.isExpansion);
     const baseGameIds = new Set(baseGames.map(game => game.bggId));
@@ -521,17 +433,18 @@ export default function Home() {
     const parents = [...baseGames, ...orphanedExpansions];
     parents.sort((a, b) => {
       if (Boolean(a.isPinned) !== Boolean(b.isPinned)) return a.isPinned ? -1 : 1;
-      return sortOption === "alpha"
-        ? a.name.localeCompare(b.name)
-        : sortOption === "year"
-          ? Number.parseInt(b.year || "0", 10) - Number.parseInt(a.year || "0", 10)
-          : sortOption === "plays"
-            ? (playCounts[String(b.bggId)] || 0) - (playCounts[String(a.bggId)] || 0)
-            : (b.addedAt?.seconds || 0) - (a.addedAt?.seconds || 0);
+      switch (sortOption) {
+        case "alpha": return a.name.localeCompare(b.name);
+        case "year": return Number.parseInt(b.year || "0", 10) - Number.parseInt(a.year || "0", 10);
+        case "plays": return (playCounts[String(b.bggId)] || 0) - (playCounts[String(a.bggId)] || 0);
+        case "rating": return Number.parseFloat(b.rating || "0") - Number.parseFloat(a.rating || "0");
+        case "weight": return Number.parseFloat(b.weight || "0") - Number.parseFloat(a.weight || "0");
+        default: return (b.addedAt?.seconds || 0) - (a.addedAt?.seconds || 0);
+      }
     });
 
-    return { processedGames: processed, parentGamesToRender: parents, expansionsByBaseId };
-  }, [games, searchQuery, playerFilter, sortOption, playCounts]);
+    return { parentGamesToRender: parents, expansionsByBaseId };
+  }, [games, searchQuery, playerFilter, bestOnly, unplayedOnly, weightFilter, timeFilter, sortOption, playCounts]);
 
   const visibleGames = useMemo(
     () => parentGamesToRender.slice(0, visibleGameCount),
@@ -567,7 +480,19 @@ export default function Home() {
     </div>
   ) : null;
 
-  if (authLoading || (user && !settingsLoaded) || gamesLoading) {
+  const closeAllModals = () => {
+    setIsGamePickerOpen(false);
+    setIsSearchOpen(false);
+    setAssigningGame(null);
+    setIsBulkAssignModalOpen(false);
+    setInvitingGroup(null);
+    setLibraryModalGroup(null);
+    setScoringGame(null);
+    setRandomGameOpen(null);
+    setDetailsGame(null);
+  };
+
+  if (authLoading || (user && (!settingsLoaded || gamesLoading))) {
     return (
       <div className="min-h-screen flex bg-slate-50 dark:bg-slate-900 transition-colors duration-300" aria-busy="true" aria-label={t('common.loading')}>
         {/* Sidebar skeleton (desktop) */}
@@ -687,7 +612,7 @@ export default function Home() {
             </button>
 
             <div className="flex items-center gap-2">
-              <button onClick={toggleTheme} className="p-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 transition-colors">
+              <button onClick={toggleTheme} aria-label={t('home.toggleTheme')} className="p-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 transition-colors">
                 {userTheme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
               </button>
               <button onClick={() => setIsSidebarOpen(true)} aria-label={t("sidebar.more")} className="p-1.5 bg-slate-100 dark:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 transition-colors">
@@ -697,6 +622,12 @@ export default function Home() {
           </div>
         </div>
 
+        <ErrorBoundary key={currentView} fallback={
+          <div className="flex flex-col items-center justify-center gap-3 p-10 text-center">
+            <p className="text-slate-500 dark:text-slate-400 font-medium">{t('home.viewFailed')}</p>
+            <button onClick={() => window.location.reload()} className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 transition">{t('home.reload')}</button>
+          </div>
+        }>
         {currentView === "recommendations" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><ExploreTab userGames={activeGroup === null ? games : EMPTY_GAMES} /></div>
           : currentView === "analytics" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><AnalyticsTab /></div>
           : currentView === "friends" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><FriendsTab /></div> : currentView === "events" ? <div className="p-4 md:p-8 max-w-7xl mx-auto w-full"><GameNightsTab userGames={parentGamesToRender} /></div>
@@ -707,10 +638,10 @@ export default function Home() {
                       <header className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-2 md:gap-4 mb-0 md:mb-2">
                         <div>
                           <h2 className="text-xl md:text-3xl font-black text-slate-900 dark:text-white">{activeGroup === null ? t('home.allMyGames') : activeGroup.name}</h2>
-                          <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 font-medium mt-0.5 md:mt-1">{t('home.gameCount', { count: processedGames.length })}</p>
+                          <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 font-medium mt-0.5 md:mt-1">{t('home.gameCount', { count: parentGamesToRender.length })}</p>
                         </div>
                         <div className="flex flex-wrap w-full xl:w-auto gap-2 md:gap-3">
-                          <button onClick={toggleTheme} className="hidden md:flex flex-none bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 p-2 md:p-3 rounded-xl border border-slate-300 dark:border-slate-600 shadow-sm transition items-center justify-center">
+                          <button onClick={toggleTheme} aria-label={t('home.toggleTheme')} className="hidden md:flex flex-none bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 p-2 md:p-3 rounded-xl border border-slate-300 dark:border-slate-600 shadow-sm transition items-center justify-center">
                             {userTheme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
                           </button>
 
@@ -739,15 +670,36 @@ export default function Home() {
                           <div className={`${isFilterOpen ? "flex" : "hidden"} md:flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 md:gap-3 bg-white dark:bg-slate-800 p-2.5 md:p-2 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm`}>
                             <div className="flex-1 relative"><Filter size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" /><input type="text" placeholder={t('home.filterByName')} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none" /></div>
                             <div className="w-full sm:w-32 relative"><Users size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" /><input type="number" placeholder={t('home.players')} value={playerFilter} onChange={(e) => setPlayerFilter(e.target.value)} min="1" max="99" className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 outline-none" /></div>
-                            <div className="w-full sm:w-44 relative"><ArrowDownAZ size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" /><select value={sortOption} onChange={(e) => setSortOption(e.target.value as typeof sortOption)} className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white outline-none appearance-none"><option value="recent">{t('home.recentlyAdded')}</option><option value="alpha">{t('home.alphabetical')}</option><option value="year">{t('home.releaseYear')}</option><option value="plays">{t('home.mostPlayed')}</option></select></div>
+                            <div className="w-full sm:w-44 relative"><ArrowDownAZ size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" /><select value={sortOption} onChange={(e) => setSortOption(e.target.value as SortOption)} aria-label={t('home.filtersSorting')} className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white outline-none appearance-none"><option value="recent">{t('home.recentlyAdded')}</option><option value="alpha">{t('home.alphabetical')}</option><option value="year">{t('home.releaseYear')}</option><option value="plays">{t('home.mostPlayed')}</option><option value="rating">{t('home.highestRated')}</option><option value="weight">{t('home.heaviest')}</option></select></div>
+                            <select value={weightFilter} onChange={(e) => setWeightFilter(e.target.value as WeightFilter)} aria-label={t('home.weight')} className="w-full sm:w-36 px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white outline-none appearance-none">
+                              <option value="any">{t('home.anyWeight')}</option>
+                              <option value="light">{t('home.weightLight')}</option>
+                              <option value="medium">{t('home.weightMedium')}</option>
+                              <option value="heavy">{t('home.weightHeavy')}</option>
+                            </select>
+                            <select value={timeFilter} onChange={(e) => setTimeFilter(e.target.value as TimeFilter)} aria-label={t('home.playTime')} className="w-full sm:w-36 px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white outline-none appearance-none">
+                              <option value="any">{t('home.anyTime')}</option>
+                              <option value="short">{t('home.timeShort')}</option>
+                              <option value="medium">{t('home.timeMedium')}</option>
+                              <option value="long">{t('home.timeLong')}</option>
+                              <option value="epic">{t('home.timeEpic')}</option>
+                            </select>
+                            {playerFilter && (
+                              <button onClick={() => setBestOnly(v => !v)} aria-pressed={bestOnly} className={`w-full sm:w-auto px-3 py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 border transition ${bestOnly ? "bg-emerald-50 dark:bg-emerald-900/30 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400" : "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"}`}>
+                                {t('home.bestAt', { count: playerFilter })}
+                              </button>
+                            )}
+                            <button onClick={() => setUnplayedOnly(v => !v)} aria-pressed={unplayedOnly} className={`w-full sm:w-auto px-3 py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 border transition ${unplayedOnly ? "bg-amber-50 dark:bg-amber-900/30 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-400" : "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"}`}>
+                              {t('home.unplayed')}
+                            </button>
                             <button onClick={pickRandomGame} className="w-full sm:w-auto bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-400 border border-amber-200 dark:border-amber-800 px-3 py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 transition"><Shuffle size={16} /> {t('home.whatToPlay')}</button>
                             
                             {/* View Toggle Button - Cycles through Grid -> Compact -> Image Shape */}
                             <button
                               onClick={() => setViewMode(prev => prev === "grid" ? "compact" : prev === "compact" ? "imageShape" : "grid")}
                               className="p-2 bg-slate-100 dark:bg-slate-700/60 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-700 dark:text-slate-300 transition flex items-center justify-center border border-slate-200 dark:border-slate-600 shrink-0"
-                              aria-label={viewMode === "grid" ? "Switch to compact view" : viewMode === "compact" ? "Switch to image view" : "Switch to grid view"}
-                              title={viewMode === "grid" ? "Switch to Compact View" : viewMode === "compact" ? "Switch to Image Shape View" : "Switch to Grid View"}
+                              aria-label={t('home.switchView')}
+                              title={t('home.switchView')}
                             >
                               {viewMode === "grid" ? <LayoutList size={18} /> : viewMode === "compact" ? <LayoutGrid size={18} /> : <ImageIcon size={18} />}
                             </button>
@@ -770,15 +722,16 @@ export default function Home() {
                     )
                       : viewMode === "grid" ? (
                         /* Default Card Grid View */
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 md:gap-4 items-start">
-                          {visibleGames.map((game, index) => {
-                            const hasEditPermission = game.userId === user.uid || (userProfile?.isCouple && game.userId === userProfile.partnerId);
-
+                        <GameGridErrorBoundary
+                          games={visibleGames}
+                          className="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 items-start"
+                          renderItem={(game, index) => {
+                            const hasEditPermission = game.userId === user.uid || Boolean(userProfile?.isCouple && game.userId === userProfile.partnerId);
                             return (
                               <GameCard
-                                key={game.id} game={game} userUid={user.uid}
+                                key={game.id} game={game}
                                 isBulkMode={isBulkMode} isSelected={selectedGameIds.includes(game.id)}
-                                iOwnIt={!!hasEditPermission}
+                                iOwnIt={hasEditPermission}
                                 activeGroup={activeGroup} index={index}
                                 expansions={expansionsByBaseId.get(game.bggId) || EMPTY_GAMES}
                                 userLists={userGroups}
@@ -789,8 +742,8 @@ export default function Home() {
                                 onTogglePin={handleTogglePin}
                               />
                             );
-                          })}
-                        </div>
+                          }}
+                        />
                       ) : viewMode === "imageShape" ? (
                         /* Image Shape View - Masonry layout based on box aspect ratio */
                         <ImageShapeView
@@ -804,17 +757,17 @@ export default function Home() {
                           {visibleGames.map((game) => (
                             <div
                               key={game.id}
-                              role="button"
-                              tabIndex={0}
-                              onClick={() => setDetailsGame(game)}
-                              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDetailsGame(game); } }}
-                              className="flex items-center justify-between p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs hover:shadow-md transition cursor-pointer group outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                              className="flex items-center justify-between p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs hover:shadow-md transition group"
                             >
-                              <div className="flex items-center gap-3 min-w-0 pr-2">
+                              <button
+                                type="button"
+                                onClick={() => setDetailsGame(game)}
+                                className="flex items-center gap-3 min-w-0 pr-2 text-left flex-1 outline-none rounded-lg focus-visible:ring-2 focus-visible:ring-indigo-500"
+                              >
                                 {game.image ? (
                                   <NextImage
                                     src={game.image}
-                                    alt={game.name}
+                                    alt=""
                                     width={48}
                                     height={48}
                                     className="w-12 h-12 object-cover rounded-lg border border-slate-100 dark:border-slate-700 shrink-0"
@@ -832,15 +785,13 @@ export default function Home() {
                                     {game.minPlayers || "?"}-{game.maxPlayers || "?"} players • {game.playTime || "?"} mins
                                   </p>
                                 </div>
-                              </div>
+                              </button>
 
                               <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setScoringGame(game);
-                                }}
+                                onClick={() => setScoringGame(game)}
                                 className="p-2.5 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-600 dark:hover:bg-indigo-600 text-indigo-600 dark:text-indigo-400 hover:text-white dark:hover:text-white rounded-xl transition border border-indigo-100 dark:border-indigo-900 shrink-0"
-                                title="Log Score"
+                                title={t('gameCard.logScore')}
+                                aria-label={`${t('gameCard.logScore')} ${game.name}`}
                               >
                                 <Trophy size={16} />
                               </button>
@@ -852,12 +803,13 @@ export default function Home() {
                   </div>
                 </>
               )}
+        </ErrorBoundary>
       </main>
 
       <button
         onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
         className={`fixed bottom-20 right-4 z-40 p-2.5 bg-white dark:bg-slate-800 rounded-full shadow-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-600 transition-all duration-300 ease-out ${showScrollTop ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4 pointer-events-none"}`}
-        aria-label="Back to top"
+        aria-label={t('home.backToTop')}
         aria-hidden={!showScrollTop}
         tabIndex={showScrollTop ? 0 : -1}
       >
@@ -866,15 +818,18 @@ export default function Home() {
 
       <MobileBottomNav currentView={currentView} onSelect={selectTab} onLogScore={() => setIsGamePickerOpen(true)} />
 
-      {isGamePickerOpen && <GamePickerModal games={games} onPick={handlePickGame} onClose={() => setIsGamePickerOpen(false)} />}
-      {isSearchOpen && <SearchModal onClose={() => setIsSearchOpen(false)} />}
-      {assigningGame && <AssignModal game={assigningGame} onClose={() => setAssigningGame(null)} />}
-      {isBulkAssignModalOpen && <BulkAssignModal gameIds={selectedGameIds} onClose={() => setIsBulkAssignModalOpen(false)} onClearSelection={() => { setIsBulkMode(false); setSelectedGameIds([]); }} />}
-      {invitingGroup && <InviteModal group={invitingGroup} onClose={() => setInvitingGroup(null)} />}
-      {libraryModalGroup && <AddFromLibraryModal group={libraryModalGroup} onClose={() => setLibraryModalGroup(null)} />}
-      {scoringGame && <ScoresModal game={scoringGame} onClose={() => setScoringGame(null)} />}
-      {randomGameOpen && <RandomGameModal game={randomGameOpen} onClose={() => setRandomGameOpen(null)} />}
-      {detailsGame && <GameDetailsModal key={detailsGame.id} game={detailsGame} onClose={() => setDetailsGame(null)} />}
+      <ModalErrorBoundary onClose={closeAllModals}>
+        {isGamePickerOpen && <GamePickerModal games={games} onPick={handlePickGame} onClose={() => setIsGamePickerOpen(false)} />}
+        {isSearchOpen && <SearchModal onClose={() => setIsSearchOpen(false)} />}
+        {assigningGame && <AssignModal game={assigningGame} onClose={() => setAssigningGame(null)} />}
+        {isBulkAssignModalOpen && <BulkAssignModal gameIds={selectedGameIds} onClose={() => setIsBulkAssignModalOpen(false)} onClearSelection={() => { setIsBulkMode(false); setSelectedGameIds([]); }} />}
+        {invitingGroup && <InviteModal group={invitingGroup} onClose={() => setInvitingGroup(null)} />}
+        {libraryModalGroup && <AddFromLibraryModal group={libraryModalGroup} onClose={() => setLibraryModalGroup(null)} />}
+        {scoringGame && <ScoresModal game={scoringGame} onClose={() => setScoringGame(null)} />}
+        {randomGameOpen && <RandomGameModal game={randomGameOpen} onClose={() => setRandomGameOpen(null)} />}
+        {detailsGame && <GameDetailsModal key={detailsGame.id} game={detailsGame} onClose={() => setDetailsGame(null)} />}
+      </ModalErrorBoundary>
+      {confirmDialog}
     </div>
   );
 }

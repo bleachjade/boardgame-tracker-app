@@ -1,4 +1,4 @@
-import { calculateScoreString, createMarkup, getWeightLevel, togglePlayerRow } from "./utils";
+import { calculateScoreString, getWeightLevel, togglePlayerRow } from "./utils";
 
 describe("calculateScoreString", () => {
   describe("basic arithmetic", () => {
@@ -125,48 +125,5 @@ describe("getWeightLevel", () => {
   it("clamps out-of-range values", () => {
     expect(getWeightLevel(0)).toBe("Light");
     expect(getWeightLevel(9)).toBe("Heavy");
-  });
-});
-
-describe("createMarkup", () => {
-  it("should return default message for empty string", () => {
-    expect(createMarkup("")).toEqual({ __html: "No description provided." });
-  });
-
-  it("should return default message for null", () => {
-    expect(createMarkup(null as any)).toEqual({ __html: "No description provided." });
-  });
-
-  it("should return default message for undefined", () => {
-    expect(createMarkup(undefined as any)).toEqual({ __html: "No description provided." });
-  });
-
-  it("should convert HTML entities", () => {
-    const input = "Line 1&#10;Line 2&#10;Line 3";
-    const expected = "Line 1<br/>Line 2<br/>Line 3";
-    expect(createMarkup(input)).toEqual({ __html: expected });
-  });
-
-  it("should convert em dash entities", () => {
-    const input = "This &mdash; that";
-    const expected = "This — that";
-    expect(createMarkup(input)).toEqual({ __html: expected });
-  });
-
-  it("should convert quote entities", () => {
-    const input = "&quot;Quoted text&quot;";
-    const expected = '"Quoted text"';
-    expect(createMarkup(input)).toEqual({ __html: expected });
-  });
-
-  it("should handle multiple entity types", () => {
-    const input = "&quot;Title&quot;&#10;Description &mdash; with dash";
-    const expected = '"Title"<br/>Description — with dash';
-    expect(createMarkup(input)).toEqual({ __html: expected });
-  });
-
-  it("should not modify plain text", () => {
-    const input = "Plain text without entities";
-    expect(createMarkup(input)).toEqual({ __html: input });
   });
 });

@@ -3,7 +3,7 @@ import Image from "next/image";
 import { Check, ExternalLink, Info, Loader2, Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useModalClose } from "@/lib/useModalClose";
-import { createMarkup } from "@/lib/utils";
+import { htmlToPlainText } from "@/lib/html";
 import type { ExploreGame } from "@/lib/bggExplore";
 
 type BggDetail = {
@@ -120,9 +120,9 @@ export function ExploreGameModal({ game, owned, adding, onAdd, onClose }: {
           ))}
 
           <div>
-            <h4 className="text-xs font-black uppercase tracking-wide text-slate-400 mb-2">{t("explore.description")}</h4>
+            <h4 className="text-xs font-black uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">{t("explore.description")}</h4>
             {description ? (
-              <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed" dangerouslySetInnerHTML={createMarkup(description)} />
+              <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line">{htmlToPlainText(description)}</div>
             ) : (
               <p className="text-sm text-slate-500 dark:text-slate-400">{t("explore.noGames")}</p>
             )}

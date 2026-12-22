@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isAllowedMediaUrl } from '@/lib/media';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -8,8 +9,11 @@ export async function GET(request: Request) {
     return new NextResponse('Missing image URL parameter', { status: 400 });
   }
 
+  if (!isAllowedMediaUrl(imageUrl)) {
+    return new NextResponse('Image URL is not allowed', { status: 400 });
+  }
+
   try {
-    // Fetch the raw asset from BGG's media storage servers
     const response = await fetch(imageUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -20,8 +24,12 @@ export async function GET(request: Request) {
       throw new Error(`Failed to fetch remote asset: ${response.status}`);
     }
 
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.startsWith('image/')) {
+      return new NextResponse('Remote asset is not an image', { status: 415 });
+    }
+
     const blob = await response.blob();
-    const contentType = response.headers.get('content-type') || 'image/jpeg';
 
     // Return the image byte array stream with long-term browser caching headers
     return new NextResponse(blob, {

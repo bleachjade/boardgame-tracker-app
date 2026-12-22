@@ -1,14 +1,16 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { collection, query, where, onSnapshot, getDocs, doc, getDoc, serverTimestamp, writeBatch, deleteDoc } from "firebase/firestore";
+import { collection, query, where, onSnapshot, getDocs, getDoc, doc, serverTimestamp, writeBatch, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuthGroup } from "@/components/AuthGroupProvider";
-import { Trophy, X, Calculator, History, Calendar, Plus, Users, Image as ImageIcon, CheckCircle, XCircle, Trash2, Mic, MicOff, UserCheck, Circle, Delete } from "lucide-react";
+import { Trophy, X, Calculator, History, Calendar, Plus, Users, Image as ImageIcon, CheckCircle, XCircle, Trash2, Mic, MicOff, UserCheck, Circle, Delete, ArrowDownWideNarrow } from "lucide-react";
 import { calculateScoreString, togglePlayerRow } from "@/lib/utils";
+import { dedupePlays, getWinningPlayers, isCoopPlay } from "@/lib/plays";
+import { useConfirm } from "@/components/ConfirmDialog";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
-import confetti from "canvas-confetti"; // NEW: Confetti import
+import confetti from "canvas-confetti";
 import { useModalClose } from "@/lib/useModalClose";
 import { Game, GamePlay, PlayerScore } from "@/lib/types";
 
@@ -34,10 +36,40 @@ type SpeechWindow = Window & {
 
 export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void }) {
   const { user, userNickname, userProfile } = useAuthGroup();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { confirm, confirmDialog } = useConfirm();
+  const [activeTab, setActiveTab] = useState<"log" | "history">("log");
+  const [history, setHistory] = useState<GamePlay[]>([]);
+
+  const [playMode, setPlayMode] = useState<"score" | "winner" | "coop">("score");
+  const [lowestWins, setLowestWins] = useState(false);
+  const [winnerIndices, setWinnerIndices] = useState<number[]>([0]);
+  const [coopResult, setCoopResult] = useState<"win" | "loss">("win");
+  const [teamScore, setTeamScore] = useState("");
+
+  const [memoryPhoto, setMemoryPhoto] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [showWinnerBounce, setShowWinnerBounce] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [listeningIdx, setListeningIdx] = useState<number | null>(null);
+  const activeRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const [players, setPlayers] = useState([{ name: userNickname || "Player 1", scoreInput: "" }]);
+  const [friendsList, setFriendsList] = useState<{uid: string, nickname: string}[]>([]);
+  const [recentPlayerNames, setRecentPlayerNames] = useState<string[]>([]);
+  const [focusedPlayerIdx, setFocusedPlayerIdx] = useState<number | null>(null);
   const [calcIdx, setCalcIdx] = useState<number | null>(null);
-  // Escape closes calculator first, then modal — never discard a half-entered score sheet
-  useModalClose(calcIdx !== null ? () => setCalcIdx(null) : onClose);
+
+  // Escape/close asks before throwing away a half-entered score sheet.
+  const hasDraft = players.some((p) => p.scoreInput.trim()) || Boolean(memoryPhoto) || Boolean(teamScore);
+  const requestClose = useCallback(async () => {
+    if (!hasDraft) return onClose();
+    const discard = await confirm({ message: t('scores.discardConfirm'), danger: true, confirmLabel: t('scores.discard') });
+    if (discard) onClose();
+  }, [hasDraft, onClose, confirm, t]);
+
+  const { panelProps } = useModalClose(calcIdx !== null ? () => setCalcIdx(null) : requestClose);
 
   // Match history stays inside this household/couple circle — never other users' plays
   const visiblePlayerUids = useCallback(() => {
@@ -46,33 +78,6 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
     if (userProfile?.isCouple && userProfile?.partnerId) uids.add(userProfile.partnerId);
     return uids;
   }, [user, userProfile]);
-  
-  const [activeTab, setActiveTab] = useState<"log" | "history">("log");
-  const [history, setHistory] = useState<GamePlay[]>([]);
-  
-  const [playMode, setPlayMode] = useState<"score" | "winner" | "coop">("score");
-  const [winnerIndex, setWinnerIndex] = useState<number>(0); 
-  const [coopResult, setCoopResult] = useState<"win" | "loss">("win");
-  const [teamScore, setTeamScore] = useState("");
-  
-  const [memoryPhoto, setMemoryPhoto] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [showWinnerBounce, setShowWinnerBounce] = useState(false); // NEW: Trophy bounce state
-  
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [listeningIdx, setListeningIdx] = useState<number | null>(null);
-  const activeRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  
-  const [players, setPlayers] = useState([{ name: userNickname || "Player 1", scoreInput: "" }]);
-  const [friendsList, setFriendsList] = useState<{uid: string, nickname: string}[]>([]);
-  const [recentPlayerNames, setRecentPlayerNames] = useState<string[]>([]);
-  const [focusedPlayerIdx, setFocusedPlayerIdx] = useState<number | null>(null);
-  const [pendingPlayers, setPendingPlayers] = useState<string[]>([]);
-  const playerToggleTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-
-  useEffect(() => () => {
-    Object.values(playerToggleTimers.current).forEach(clearTimeout);
-  }, []);
 
   useEffect(() => {
     // No orderBy here: combining an equality filter with a server-side orderBy
@@ -83,10 +88,11 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
       q,
       (snap) => {
         const visibleUids = visiblePlayerUids();
-        const fetched = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as GamePlay))
-          .filter((record: GamePlay) => visibleUids.has(record.userId))
-          .sort((a: GamePlay, b: GamePlay) => (b.playedAt?.seconds || 0) - (a.playedAt?.seconds || 0));
+        const fetched = dedupePlays(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() } as GamePlay))
+            .filter((record: GamePlay) => visibleUids.has(record.userId))
+        ).sort((a: GamePlay, b: GamePlay) => (b.playedAt?.seconds || 0) - (a.playedAt?.seconds || 0));
         setHistory(fetched);
       },
       (error) => {
@@ -100,17 +106,21 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
   useEffect(() => {
     if (!user) return;
     const fetchFriendsForAutocomplete = async () => {
-      const userDoc = await getDoc(doc(db, "users", user.uid));
-      if (!userDoc.exists()) return;
-      
-      const data = userDoc.data();
-      const uidsToFetch = data.friendsList || [];
-      if (data.isCouple && data.partnerId) uidsToFetch.push(data.partnerId);
+      try {
+        const userDoc = await getDoc(doc(db, "users", user.uid));
+        if (!userDoc.exists()) return;
 
-      if (uidsToFetch.length > 0) {
-        const q = query(collection(db, "users"), where("uid", "in", uidsToFetch));
-        const snap = await getDocs(q);
-        setFriendsList(snap.docs.map(d => ({ uid: d.data().uid, nickname: d.data().nickname })));
+        const data = userDoc.data();
+        const uidsToFetch = data.friendsList || [];
+        if (data.isCouple && data.partnerId) uidsToFetch.push(data.partnerId);
+
+        if (uidsToFetch.length > 0) {
+          const q = query(collection(db, "users"), where("uid", "in", uidsToFetch));
+          const snap = await getDocs(q);
+          setFriendsList(snap.docs.map(d => ({ uid: d.data().uid, nickname: d.data().nickname })));
+        }
+      } catch (err) {
+        console.error("Failed to load friend suggestions:", err);
       }
     };
     fetchFriendsForAutocomplete();
@@ -158,9 +168,18 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
   
   const removePlayerRow = (index: number) => {
     setPlayers(players.filter((_, i) => i !== index));
-    if (winnerIndex === index) setWinnerIndex(0);
-    else if (winnerIndex > index) setWinnerIndex(winnerIndex - 1);
+    setWinnerIndices((prev) => {
+      const next = prev.filter((i) => i !== index).map((i) => (i > index ? i - 1 : i));
+      return next.length > 0 ? next : [0];
+    });
     setCalcIdx((cur) => (cur === null ? null : cur === index ? null : cur > index ? cur - 1 : cur));
+  };
+
+  const toggleWinner = (index: number) => {
+    setWinnerIndices((prev) => {
+      if (!prev.includes(index)) return [...prev, index];
+      return prev.length > 1 ? prev.filter((i) => i !== index) : prev;
+    });
   };
 
   const updatePlayer = (index: number, field: "name" | "scoreInput", value: string) => {
@@ -169,20 +188,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
     setPlayers(newPlayers);
   };
 
-  const toggleSavedPlayer = (name: string) => {
-    clearTimeout(playerToggleTimers.current[name]);
-    if (pendingPlayers.includes(name)) {
-      delete playerToggleTimers.current[name];
-      setPendingPlayers((prev) => prev.filter((n) => n !== name));
-      return;
-    }
-    setPendingPlayers((prev) => [...prev, name]);
-    playerToggleTimers.current[name] = setTimeout(() => {
-      delete playerToggleTimers.current[name];
-      setPendingPlayers((prev) => prev.filter((n) => n !== name));
-      setPlayers((prev) => togglePlayerRow(prev, name));
-    }, 2000);
-  };
+  const toggleSavedPlayer = (name: string) => setPlayers((prev) => togglePlayerRow(prev, name));
 
   const calcPlayer = calcIdx !== null ? players[calcIdx] : null;
 
@@ -201,7 +207,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
     const speechWindow = window as SpeechWindow;
     const SpeechRecognition = windowSupported ? (speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition) : undefined;
     
-    if (!SpeechRecognition) return toast.error("Speech input unsupported on this browser.");
+    if (!SpeechRecognition) return toast.error(t('scores.voiceUnsupported'));
 
     // Tapping the mic again (or switching rows) must actually stop listening.
     const stopActive = () => {
@@ -216,12 +222,12 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
 
     const recognition = new SpeechRecognition();
     activeRecognitionRef.current = recognition;
-    recognition.lang = "th-TH"; 
+    recognition.lang = i18n.language?.startsWith("th") ? "th-TH" : "en-US";
     recognition.interimResults = false;
 
     recognition.onstart = () => {
       setListeningIdx(index);
-      toast("Listening for score numbers...", { icon: "🎙️", duration: 2000 });
+      toast(t('scores.listening'), { icon: "🎙️", duration: 2000 });
     };
 
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
@@ -233,7 +239,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
         .replace(/\s+/g, ""); 
       
       if (!/[0-9+\-*/]/.test(mathExpression)) {
-        toast.error(`Couldn't resolve numbers from: "${transcript}"`);
+        toast.error(t('scores.voiceNoNumbers', { transcript }));
         return;
       }
 
@@ -243,12 +249,12 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
         : mathExpression;
 
       updatePlayer(index, "scoreInput", updatedString);
-      toast.success("Voice score loaded!");
+      toast.success(t('scores.voiceLoaded'));
     };
 
     recognition.onerror = (event: SpeechRecognitionEventLike) => {
       const code = event?.error;
-      if (code && code !== "no-speech" && code !== "aborted") toast.error("Audio recording failed.");
+      if (code && code !== "no-speech" && code !== "aborted") toast.error(t('scores.voiceFailed'));
       setListeningIdx(prev => (prev === index ? null : prev));
     };
     recognition.onend = () => {
@@ -301,12 +307,20 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
 
   const handleSavePlay = async () => {
     if (!user) return;
+
+    // Ignore untouched extra rows; refuse rows with a score but no name.
+    const activePlayers = players
+      .map((player, index) => ({ ...player, index }))
+      .filter((p) => p.name.trim() || p.scoreInput.trim());
+    if (activePlayers.length === 0) return toast.error(t('scores.playerRequired'));
+    if (activePlayers.some((p) => !p.name.trim())) return toast.error(t('scores.nameRequired'));
+
     setSaving(true);
-    
-    const finalScores = players.map((p, idx) => ({
-      name: p.name.trim() || "Anonymous",
-      score: playMode === "coop" ? 0 : playMode === "winner" ? (winnerIndex === idx ? 1 : 0) : calculateScoreString(p.scoreInput),
-      rawExpression: playMode === "coop" ? "" : playMode === "winner" ? (winnerIndex === idx ? "Win" : "Loss") : p.scoreInput
+
+    const finalScores = activePlayers.map((p) => ({
+      name: p.name.trim(),
+      score: playMode === "coop" ? 0 : playMode === "winner" ? (winnerIndices.includes(p.index) ? 1 : 0) : calculateScoreString(p.scoreInput),
+      rawExpression: playMode === "coop" ? "" : playMode === "winner" ? (winnerIndices.includes(p.index) ? "Win" : "Loss") : p.scoreInput
     }));
 
     const playPayload = {
@@ -316,6 +330,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
       players: finalScores, 
       isCoop: playMode === "coop", 
       playMode: playMode,
+      lowestWins: playMode === "score" ? lowestWins : false,
       coopResult: playMode === "coop" ? coopResult : null,
       teamScore: playMode === "coop" ? calculateScoreString(teamScore) : null,
       memoryPhoto,
@@ -343,11 +358,11 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
 
       const batch = writeBatch(db);
       const myPlayRef = doc(collection(db, "gamePlays"));
-      batch.set(myPlayRef, { ...playPayload, userId: user.uid });
+      batch.set(myPlayRef, { ...playPayload, matchId: myPlayRef.id, userId: user.uid });
 
       matchedUids.forEach(uid => {
         const friendPlayRef = doc(collection(db, "gamePlays"));
-        batch.set(friendPlayRef, { ...playPayload, userId: uid, isSharedCopy: true, memoryPhoto: null });
+        batch.set(friendPlayRef, { ...playPayload, matchId: myPlayRef.id, userId: uid, isSharedCopy: true, memoryPhoto: null });
       });
 
       await batch.commit();
@@ -355,27 +370,28 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
       // Trigger visual celebrations!
       triggerCelebration();
 
-      if (matchedUids.size > 0) toast.success(`Saved and synced to ${matchedUids.size} linked accounts!`);
-      else toast.success("Round saved! Ready for the next one.");
+      if (matchedUids.size > 0) toast.success(t('scores.savedSynced', { count: matchedUids.size }));
+      else toast.success(t('scores.roundSaved'));
       
       // DO NOT CLOSE MODAL. Clear only the scores/photos for the next round.
       setPlayers(prevPlayers => prevPlayers.map(p => ({ ...p, scoreInput: "" })));
-      setWinnerIndex(0);
+      setWinnerIndices([0]);
       setMemoryPhoto(null);
       setTeamScore("");
       setCoopResult("win");
       
     } catch { 
-      toast.error("Failed to save match scoring details."); 
+      toast.error(t('scores.saveFailed')); 
     }
     
     setSaving(false);
   };
 
   const handleDeletePlay = async (playId: string) => {
-    if (!confirm("Are you sure you want to permanently delete this match record?")) return;
-    try { await deleteDoc(doc(db, "gamePlays", playId)); toast.success("Match deleted!"); } 
-    catch { toast.error("Failed to delete record."); }
+    const confirmed = await confirm({ message: t('scores.deleteConfirm'), danger: true, confirmLabel: t('common.delete') });
+    if (!confirmed) return;
+    try { await deleteDoc(doc(db, "gamePlays", playId)); toast.success(t('scores.matchDeleted')); } 
+    catch { toast.error(t('scores.deleteFailed')); }
   };
 
   const friendNames = friendsList.map(f => f.nickname);
@@ -388,14 +404,14 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
 
   return (
     <div className="fixed inset-0 bg-slate-900/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm transition-opacity duration-300">
-      <div className="relative overflow-hidden bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col border border-slate-200 dark:border-slate-700 max-h-[85vh] animate-in zoom-in-95 duration-200">
+      <div {...panelProps} aria-label={game.name} className="relative overflow-hidden bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-lg flex flex-col border border-slate-200 dark:border-slate-700 max-h-[85vh] animate-in zoom-in-95 duration-200">
         
         <div className="p-4 border-b dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 rounded-t-2xl shrink-0">
           <h2 className="font-black text-slate-900 dark:text-white text-lg flex items-center gap-2 truncate max-w-[320px]">
             {/* NEW: Dynamic bouncing trophy class */}
             <Trophy className={`text-amber-500 shrink-0 transition-transform ${showWinnerBounce ? "animate-bounce scale-125" : ""}`} size={20} /> {game.name}
           </h2>
-          <button onClick={onClose} className="p-1 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-90 transition-all"><X size={20} className="text-slate-500 hover:text-slate-900 dark:hover:text-white" /></button>
+          <button onClick={requestClose} aria-label={t('common.close')} className="p-1 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-90 transition-all"><X size={20} className="text-slate-500 hover:text-slate-900 dark:hover:text-white" /></button>
         </div>
         
         <div className="flex border-b dark:border-slate-700 text-sm font-bold text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-800 shrink-0">
@@ -413,6 +429,13 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                 <button onClick={() => setPlayMode("coop")} className={`flex-1 py-2 text-xs sm:text-sm font-bold rounded-lg transition-all ${playMode === "coop" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 dark:text-slate-400 hover:text-slate-700 active:scale-95"}`}>{t('scores.coop')}</button>
               </div>
 
+              {playMode === "score" && (
+                <button onClick={() => setLowestWins(v => !v)} aria-pressed={lowestWins} className={`w-full flex items-center justify-center gap-2 py-2 rounded-xl border text-xs font-bold transition ${lowestWins ? "bg-amber-50 dark:bg-amber-900/30 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-400" : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-amber-300"}`}>
+                  <ArrowDownWideNarrow size={15} />
+                  {lowestWins ? t('scores.lowestWins') : t('scores.highestWins')}
+                </button>
+              )}
+
               {playMode === "coop" && (
                 <div className="flex gap-3">
                   <button onClick={() => setCoopResult("win")} className={`flex-1 py-3 rounded-xl border-2 font-black flex flex-col items-center justify-center gap-1.5 transition-all shadow-sm active:scale-95 ${coopResult === "win" ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 ring-2 ring-emerald-500/20" : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-400"}`}><CheckCircle size={22} /> <span>{t('scores.victory')}</span></button>
@@ -429,11 +452,9 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                     <div className="flex flex-wrap gap-2">
                       {gamePlayerNames.map((name) => {
                         const isInRows = players.some((p) => p.name.trim().toLowerCase() === name.toLowerCase());
-                        const isPending = pendingPlayers.includes(name);
-                        const checked = isPending ? !isInRows : isInRows;
                         return (
-                          <label key={name} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${checked ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300" : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300"} ${isPending ? "opacity-60" : ""}`}>
-                            <input type="checkbox" checked={checked} onChange={() => toggleSavedPlayer(name)} className="w-3.5 h-3.5 accent-indigo-600" />
+                          <label key={name} className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${isInRows ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300" : "border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300"}`}>
+                            <input type="checkbox" checked={isInRows} onChange={() => toggleSavedPlayer(name)} className="w-3.5 h-3.5 accent-indigo-600" />
                             {name}
                           </label>
                         );
@@ -468,7 +489,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                             <div className="absolute top-full left-0 mt-1 w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-20 overflow-hidden animate-in fade-in slide-in-from-top-1">
                               {!player.name.trim() && (
                                 <div className="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 border-b border-slate-100 dark:border-slate-700">
-                                  Pick a previous player
+                                  {t('scores.pickPrevious')}
                                 </div>
                               )}
                               {matches.map((matchName, i) => {
@@ -484,7 +505,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                                     }}
                                     className="w-full text-left px-3 py-2 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/40 active:bg-indigo-100 flex items-center gap-2 transition"
                                   >
-                                    <span title={isFriend ? "Registered Friend" : "Recent Player"} className="shrink-0 flex items-center">
+                                    <span title={isFriend ? t('scores.registeredFriend') : t('scores.recentPlayer')} className="shrink-0 flex items-center">
                                       {isFriend ? <UserCheck size={14} className="text-emerald-500" /> : <History size={14} className="text-indigo-500" />}
                                     </span>
                                     {matchName}
@@ -502,7 +523,8 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                               type="button"
                               onClick={() => handleVoiceInput(idx)}
                               className={`p-2 rounded-lg border text-sm transition-all shadow-xs shrink-0 active:scale-95 ${listeningIdx === idx ? "bg-red-500 border-red-600 text-white animate-pulse" : "bg-slate-50 hover:bg-slate-100 border-slate-200 dark:bg-slate-700 dark:border-slate-600 text-slate-500 dark:text-slate-300 dark:hover:bg-slate-600"}`}
-                              title="Dictate score via voice"
+                              title={t('scores.voiceInput')}
+                              aria-label={t('scores.voiceInput')}
                             >
                               {listeningIdx === idx ? <MicOff size={16}/> : <Mic size={16} />}
                             </button>
@@ -526,16 +548,17 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => setWinnerIndex(idx)}
-                              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-bold text-sm transition-all active:scale-95 ${winnerIndex === idx ? 'bg-amber-100 text-amber-700 border border-amber-300 dark:bg-amber-900/50 dark:border-amber-700 dark:text-amber-400 shadow-sm' : 'bg-slate-50 text-slate-400 border border-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800'}`}
+                              onClick={() => toggleWinner(idx)}
+                              aria-pressed={winnerIndices.includes(idx)}
+                              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg font-bold text-sm transition-all active:scale-95 ${winnerIndices.includes(idx) ? 'bg-amber-100 text-amber-700 border border-amber-300 dark:bg-amber-900/50 dark:border-amber-700 dark:text-amber-400 shadow-sm' : 'bg-slate-50 text-slate-400 border border-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800'}`}
                             >
-                              {winnerIndex === idx ? <Trophy size={16} className="animate-in zoom-in" /> : <Circle size={16} />}
-                              {winnerIndex === idx ? t('scores.winner') : t('scores.loser')}
+                              {winnerIndices.includes(idx) ? <Trophy size={16} className="animate-in zoom-in" /> : <Circle size={16} />}
+                              {winnerIndices.includes(idx) ? t('scores.winner') : t('scores.loser')}
                             </button>
                           </div>
                         )}
 
-                        {players.length > 1 && <button onClick={() => removePlayerRow(idx)} className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 p-1 shrink-0 transition-colors active:scale-90"><X size={18} /></button>}
+                        {players.length > 1 && <button onClick={() => removePlayerRow(idx)} aria-label={t('scores.removePlayer')} className="text-slate-400 hover:text-red-500 dark:hover:text-red-400 p-1 shrink-0 transition-colors active:scale-90"><X size={18} /></button>}
                       </div>
 
                       {playMode === "score" && (player.scoreInput.includes("+") || player.scoreInput.includes("*") || player.scoreInput.includes("-")) && (
@@ -554,8 +577,8 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                 <input type="file" accept="image/*" ref={fileInputRef} onChange={handlePhotoUpload} className="hidden" />
                 {memoryPhoto ? (
                   <div className="relative w-full h-36 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-sm group bg-slate-100 dark:bg-slate-900/50 flex items-center justify-center animate-in zoom-in-95">
-                    <img src={memoryPhoto} alt="Memory" className="w-full max-h-36 object-contain" />
-                    <button onClick={() => setMemoryPhoto(null)} className="absolute top-2 right-2 p-1.5 bg-slate-900/70 hover:bg-red-600 text-white rounded-full shadow transition-all active:scale-90"><X size={16}/></button>
+                    <img src={memoryPhoto} alt={t('scores.memoryPhoto')} className="w-full max-h-36 object-contain" />
+                    <button onClick={() => setMemoryPhoto(null)} aria-label={t('scores.removePhoto')} className="absolute top-2 right-2 p-1.5 bg-slate-900/70 hover:bg-red-600 text-white rounded-full shadow transition-all active:scale-90"><X size={16}/></button>
                   </div>
                 ) : (
                   <button onClick={() => fileInputRef.current?.click()} className="w-full py-3.5 border-2 border-dashed border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 hover:text-indigo-600 dark:hover:text-indigo-400 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition active:scale-[0.98]">
@@ -568,21 +591,29 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
             <div className="space-y-4">
               {history.length === 0 ? <div className="text-center py-8 text-slate-500 dark:text-slate-400 font-medium">{t('scores.noMatches')}</div> : history.map((record) => {
                 const playersInPlay = Array.isArray(record.players) ? record.players : [];
-                const maxScore = playersInPlay.length ? Math.max(...playersInPlay.map((p: PlayerScore) => Number(p.score || 0))) : 0;
-                const sortedPlayers = [...playersInPlay].sort((a: PlayerScore, b: PlayerScore) => Number(b.score || 0) - Number(a.score || 0));
+                const winners = getWinningPlayers(record);
+                const sortedPlayers = [...playersInPlay].sort((a: PlayerScore, b: PlayerScore) => {
+                  const aWin = winners.includes(a) ? 0 : 1;
+                  const bWin = winners.includes(b) ? 0 : 1;
+                  if (aWin !== bWin) return aWin - bWin;
+                  return record.lowestWins
+                    ? Number(a.score || 0) - Number(b.score || 0)
+                    : Number(b.score || 0) - Number(a.score || 0);
+                });
                 
                 return (
                   <div key={record.id} className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-4 shadow-sm space-y-3 relative group/card transition-all hover:shadow-md">
                     <div className="flex justify-between items-center text-xs text-slate-500 dark:text-slate-400 font-bold border-b dark:border-slate-700 pb-2 border-slate-100">
-                      <span className="flex items-center gap-1"><Calendar size={14} /> {((d) => (d ? new Date(d).toLocaleDateString() : "Just now"))(record.playedAt?.toDate?.())}</span>
+                      <span className="flex items-center gap-1"><Calendar size={14} /> {((d) => (d ? new Date(d).toLocaleDateString(i18n.language) : t('scores.justNow')))(record.playedAt?.toDate?.())}</span>
                       
                       <div className="flex items-center gap-2">
-                        <span>{t('scores.loggedBy', { name: record.loggedBy || "Friend" })}</span>
+                        <span>{t('scores.loggedBy', { name: record.loggedBy || t('scores.friend') })}</span>
                         {user && record.userId === user.uid && (
                           <button 
                             onClick={() => handleDeletePlay(record.id)} 
                             className="text-slate-400 hover:text-red-500 transition-colors p-0.5 md:opacity-0 group-hover/card:opacity-100 active:scale-90"
-                            title="Delete Match History Instance"
+                            title={t('scores.deleteMatch')}
+                            aria-label={t('scores.deleteMatch')}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -605,7 +636,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                           </div>
                         ))}
                       </div>
-                    ) : record.isCoop ? (
+                    ) : isCoopPlay(record) ? (
                       <>
                         <div className="text-center py-2 border-b dark:border-slate-700 border-slate-100">
                           {record.coopResult === "win" ? (
@@ -624,7 +655,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                       <div className="space-y-1.5">
                         {sortedPlayers.map((p: PlayerScore, pIdx: number) => (
                           <div key={pIdx} className="flex justify-between items-center text-sm font-semibold">
-                            <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">{Number(p.score) === maxScore && maxScore > 0 && <Trophy className="text-amber-500 shrink-0" size={14} />} {p.name}</span>
+                            <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">{winners.includes(p) && <Trophy className="text-amber-500 shrink-0" size={14} />} {p.name}</span>
                             <div className="text-right">
                               <span className="font-black text-slate-900 dark:text-white">{p.score} {t('scores.pts')}</span>
                               {p.rawExpression && p.rawExpression !== String(p.score) && <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-normal">({p.rawExpression})</span>}
@@ -638,13 +669,13 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                       <div className="mt-3 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900/50 flex items-center justify-center">
                         <img 
                           src={record.memoryPhoto} 
-                          alt="Memory" 
+                          alt={t('scores.memoryPhoto')} 
                           className="w-full max-h-60 object-contain" 
                         />
                       </div>
                     ) : record.memoryPhoto ? (
                       <div className="mt-3 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 p-3 text-xs font-medium text-slate-500 dark:text-slate-400">
-                        Photo hidden — only the uploader can view this session image.
+                        {t('scores.photoHidden')}
                       </div>
                     ) : null}
                   </div>
@@ -655,11 +686,11 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
         </div>
         
         <div className="p-4 border-t dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 rounded-b-2xl flex justify-end gap-2 shrink-0">
-          <button onClick={onClose} className="px-4 py-2 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl font-medium transition active:scale-95">{t('scores.close')}</button>
+          <button onClick={requestClose} className="px-4 py-2 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl font-medium transition active:scale-95">{t('scores.close')}</button>
           {activeTab === "log" && (
             <button 
               onClick={handleSavePlay} 
-              disabled={saving || pendingPlayers.length > 0}
+              disabled={saving}
               className="px-5 py-2 bg-indigo-600 disabled:bg-indigo-400 text-white rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-sm active:scale-95"
             >
               {saving ? t('scores.syncing') : t('scores.saveMatch')}
@@ -675,7 +706,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
                 <p className="text-[11px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 truncate">{calcPlayer.name || t('scores.playerName')}</p>
                 <p className="text-lg font-black text-slate-900 dark:text-white truncate">{calcPlayer.scoreInput || "0"} <span className="text-indigo-600 dark:text-indigo-400">= {calculateScoreString(calcPlayer.scoreInput)}</span></p>
               </div>
-              <button type="button" onClick={() => setCalcIdx(null)} className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500"><X size={18} /></button>
+              <button type="button" onClick={() => setCalcIdx(null)} aria-label={t('common.close')} className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-500"><X size={18} /></button>
             </div>
             <div className="grid grid-cols-4 gap-2">
               {["7","8","9","/","4","5","6","*","1","2","3","-","0","(",")","+"].map((k) => (
@@ -691,6 +722,7 @@ export function ScoresModal({ game, onClose }: { game: Game; onClose: () => void
         )}
 
       </div>
+      {confirmDialog}
     </div>
   );
 }

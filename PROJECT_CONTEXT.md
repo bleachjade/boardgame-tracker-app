@@ -7,7 +7,7 @@ Concise map of the codebase so future agents don't need to re-read every file.
 - Firebase Auth (Google sign-in) + Firestore (client SDK) with persistent local cache (`persistentMultipleTabManager`) in `lib/firebase.ts`.
 - i18n: `react-i18next` + `i18next-browser-languagedetector`, resources inline in `lib/i18n.ts` (en/th).
 - UI/toast/icons: `lucide-react`, `react-hot-toast`, `@lottiefiles/dotlottie-react` (loading cat), `canvas-confetti`.
-- External: BoardGameGeek XML/JSON APIs (proxied via Next route handlers), Google Gemini (`@google/genai`) for rule Q&A.
+- External: BoardGameGeek XML/JSON APIs (proxied via Next route handlers).
 - Tests: Jest 29 + ts-jest + Testing Library (`npm test` / `npm run test:coverage`). CI: `.github/workflows/test.yml` runs coverage on push/PR to `main` and uploads to Codecov.
 
 ## App Structure
@@ -15,7 +15,7 @@ Concise map of the codebase so future agents don't need to re-read every file.
 - `app/page.tsx` (`"use client"`): main single-page app (large). Owns top-level view state (`library|recommendations|analytics|friends|events`), theme, filters/sort/view mode (persisted to `localStorage`), lazy-rendered game grid, and modal state. Heavy views/modals are `next/dynamic` with `ssr:false`.
 - `app/invite/[id]/page.tsx`: public guest game-night invite page (no auth). Reads/writes `gameNights/{id}` directly; guest identity stored as `guest_name_<eventId>` in localStorage.
 - `app/globals.css`: global styles.
-- `app/api/*/route.ts`: server route handlers (BGG proxies + Gemini rule bot + image proxy).
+- `app/api/*/route.ts`: server route handlers (BGG proxies + image proxy).
 
 ## Core State / Data Flow
 - `components/AuthGroupProvider.tsx` is the real auth/context provider (used by layout). It:
@@ -58,7 +58,7 @@ Concise map of the codebase so future agents don't need to re-read every file.
 - `lib/useModalClose.ts`: modal close helper hook.
 - `lib/repositories/*`: Firestore repository layer (`baseRepository`, `gamesRepository`, `gameNightsRepository`, `gamePlaysRepository`, `groupsRepository`, `usersRepository`, barrel `index.ts`). Page currently also does some Firestore queries directly.
 - `lib/validation/schemas.ts` (+ test): zod/validation schemas (see file when changing data shapes).
-- `lib/hooks/useUserGames.ts`, `usePlayCounts.ts`: hooks (page currently implements similar logic inline; check before assuming hook is the source of truth).
+- `lib/hooks/useUserGames.ts`, `usePlayCounts.ts`: data hooks used by the main page (library snapshot + rating backfill, deduped play counts).
 
 ## API Routes (server)
 - `GET /api/search?q=`: BGG XML API2 search (`boardgame,boardgameexpansion`), returns `[{id,name,year}]`. Cached (`unstable_cache`, revalidate 1h).
@@ -67,9 +67,7 @@ Concise map of the codebase so future agents don't need to re-read every file.
 - `GET /api/bgg-hot`: BGG hotness XML passthrough. Cached 6h.
 - `GET /api/explore?category=&offset=`: aggregates BGG hotness + trends (ownership/plays) via Geekdo JSON APIs, normalized to paged `ExplorePage`s (`hotness|bestsellers|mostPlayed`, page size 12). Cached 6h.
 - `GET /api/media?url=`: image proxy/stream with long cache headers.
-- `POST /api/rule-bot`: Gemini-backed "Rule Guru" Q&A for a game; accepts `{gameName,question,description,mechanics,minPlayers,maxPlayers,playTime,history}`; tries model chain with retry on 503.
-
-All BGG-token routes require `BGG_API_TOKEN` server env; rule bot requires `GEMINI_API_KEY`.
+All BGG-token routes require `BGG_API_TOKEN` server env.
 
 ## Notable Conventions / Gotchas
 - `app/page.tsx` is a large client component holding most library UI + modal wiring; prefer extracting carefully and preserving prop shapes.

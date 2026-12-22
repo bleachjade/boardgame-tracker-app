@@ -26,7 +26,7 @@ export function InviteModal({ group, onClose }: { group: Group, onClose: () => v
   return (
     <div {...overlayProps} className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
       <div {...panelProps} className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-md flex flex-col border border-slate-200 dark:border-slate-700 animate-in fade-in zoom-in-95">
-        <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 rounded-t-xl"><h2 className="font-bold text-slate-900 dark:text-white flex items-center gap-2"><UserPlus size={18} className="text-indigo-600 dark:text-indigo-400" /> {t('invite.title', { name: group.name })}</h2><button onClick={onClose}><X size={20} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" /></button></div>
+        <div className="p-4 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/50 rounded-t-xl"><h2 className="font-bold text-slate-900 dark:text-white flex items-center gap-2"><UserPlus size={18} className="text-indigo-600 dark:text-indigo-400" /> {t('invite.title', { name: group.name })}</h2><button onClick={onClose} aria-label={t('common.close')}><X size={20} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" /></button></div>
         <form onSubmit={handleInvite} className="p-5 space-y-4">
           <div>
             <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1">{t('invite.emailLabel')}</label>

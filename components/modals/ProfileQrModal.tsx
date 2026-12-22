@@ -37,7 +37,7 @@ export function ProfileQrModal({ profile, onClose }: { profile: ProfileQrProfile
           <h2 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <QrCode size={18} className="text-indigo-600 dark:text-indigo-400" /> {t("friends.qrTitle")}
           </h2>
-          <button onClick={onClose}><X size={20} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" /></button>
+          <button onClick={onClose} aria-label={t('common.close')}><X size={20} className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" /></button>
         </div>
 
         <div className="p-5 space-y-4 text-center">
