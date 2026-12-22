@@ -92,7 +92,7 @@ export function useUserGames({ user, userProfile, activeGroup, enabled = true, i
         // BGG rate-limits bursts; retry a failed chunk once before giving up.
         for (let attempt = 0; attempt < 2 && !loaded; attempt++) {
           try {
-            const res = await fetch(`/api/bgg?ids=${chunk.join(',')}`);
+            const res = await fetch(`/api/bgg?ids=${chunk.join(',')}&light=1`);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data: unknown = await res.json();
             if (!Array.isArray(data)) throw new Error("Unexpected payload");

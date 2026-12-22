@@ -7,17 +7,20 @@ const CACHE_HEADERS = {
 };
 
 const getCachedBggGames = unstable_cache(
-  async (ids: string) => {
+  async (ids: string, light: boolean) => {
     const token = process.env.BGG_API_TOKEN;
     if (!token) {
       throw new Error('Server configuration error');
     }
 
-    const response = await fetch(`https://boardgamegeek.com/xmlapi2/thing?id=${ids}&stats=1&versions=1`, {
+    // Versions are only needed for box dimensions, which the card grid never
+    // shows. The backfill asks for `light` data so weight/rating load fast.
+    const response = await fetch(`https://boardgamegeek.com/xmlapi2/thing?id=${ids}&stats=1${light ? '' : '&versions=1'}`, {
       headers: {
         'Authorization': `Bearer ${token}`
       },
-      cache: 'no-store'
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000)
     });
 
     if (!response.ok) {
@@ -97,7 +100,7 @@ const getCachedBggGames = unstable_cache(
       }
 
       const rawDesc = typeof game.description === 'object' ? game.description['#text'] || '' : game.description || '';
-      const versions = game.versions?.item
+      const versions = !light && game.versions?.item
         ? (Array.isArray(game.versions.item) ? game.versions.item : [game.versions.item])
         : [];
       const versionDimensions = versions.find((version: any) => version.width || version.length || version.depth) || game;
@@ -151,13 +154,14 @@ const getCachedBggGames = unstable_cache(
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const ids = searchParams.get('ids');
+  const light = searchParams.get('light') === '1';
 
   if (!ids) {
     return NextResponse.json({ error: 'Missing game IDs' }, { status: 400 });
   }
 
   try {
-    const formattedGames = await getCachedBggGames(ids);
+    const formattedGames = await getCachedBggGames(ids, light);
     return NextResponse.json(formattedGames, { headers: CACHE_HEADERS });
   } catch (error) {
     console.error('BGG Live Details Proxy Error:', error);
